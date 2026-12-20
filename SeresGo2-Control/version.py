@@ -1,3 +1,3 @@
-"""Control console version. Bump this when releasing a new program build."""
+"""Independent UI experiment version."""
 
-APP_VERSION = "0.1.11"
+APP_VERSION = "ui0.6"

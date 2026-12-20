@@ -14,7 +14,7 @@ from threading import Thread
 from traceback import format_exception_only
 from collections import deque
 from shiboken6 import isValid
-from PySide6.QtGui import QImage, QPixmap,QIcon
+from PySide6.QtGui import QImage, QPixmap, QIcon, QColor, QPainter, QPen
 from matplotlib import style as mpl_style
 from . import BLL_datahub_v, HAL_startup_shutdown
 from .HAL_error_queue import take_device_errors
@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,  # 按钮区，负责放置「确定」「取消」并发出对应信号。
     QCheckBox,  # 复选框。每条曲线对应一项，可以独立勾选。
     QButtonGroup,  # 管理一组按钮
+    QTabWidget, QComboBox, QListWidget, QListWidgetItem, QFrame,
 )
 
 from .BLL_datahub_v import (
@@ -116,6 +117,7 @@ class ThermalMonitor(QWidget):
         self.seen_devices = set()
         self.config_editor_process = None
         self.config_path = CONFIG_PATH
+        self._monitor_colors = None
         self.reset_thread = None
 
         # 按信号名称保存读数标签，配置应保证名称全局唯一。
@@ -159,6 +161,9 @@ class ThermalMonitor(QWidget):
         """创建顶部按钮栏，并为各按钮绑定对应的 BLL 启停函数。"""
         button_row = QHBoxLayout()
         button_row.setSpacing(8)
+        if self.input_guard is not None:
+            button_row.addWidget(self._label("能量测试管理平台", "title"))
+            button_row.addStretch(1)
         self.udp_button = QPushButton()
         self.bind_button_click(self.udp_button, "机器狗", BLL_StartDog, BLL_StopDog)
 
@@ -219,18 +224,21 @@ class ThermalMonitor(QWidget):
         self.values_labels = {}
         self.temperature_alarm_states = {}
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(8, 5, 8, 6)
-        main_layout.setSpacing(8)
+        main_layout.setContentsMargins(6, 4, 6, 4)
+        main_layout.setSpacing(6)
         main_layout.addLayout(self._build_button_row())
         self.capture_state = QLabel()
         self.capture_state.setProperty("role", "muted")
         self.capture_state.setWordWrap(True)
         main_layout.addWidget(self.capture_state)
-        main_layout.addWidget(self._build_card_scroll(snapshot))
+        main_layout.addWidget(self.build_monitor_page(snapshot))
         with mpl_style.context(["dark_background", {"font.family": ["Microsoft YaHei", "DejaVu Sans"]}]):
             main_layout.addLayout(self._build_detail_panels(snapshot), 1)
         main_layout.addWidget(self.status())
+        self.motor_tabs.currentChanged.connect(self._sync_motor_curves)
         self.update_capture_status(snapshot, monotonic())
+        if self._monitor_colors is not None:
+            self.apply_colors(self._monitor_colors)
 
     def config_editor_is_open(self):
         process = self.config_editor_process
@@ -338,39 +346,144 @@ class ThermalMonitor(QWidget):
         buttons.rejected.connect(dialog.reject)
         return dialog.exec() == QDialog.DialogCode.Accepted
 
-    def _build_card_scroll(self, snapshot):
-        """把实时监控卡片装进滚动区，统一设置滚动和尺寸。"""
-        monitor_page = self.build_monitor_page(snapshot)
-        card_scroll = QScrollArea()
-        card_scroll.setWidgetResizable(True)
-        card_scroll.setWidget(monitor_page)
-        card_scroll.setMaximumHeight(280)
-        card_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        card_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    LEG_NAMES = {"fl": "左前腿", "fr": "右前腿", "rl": "左后腿", "rr": "右后腿"}
+    MOTOR_NAMES = {"hip": "髋关节", "thigh": "大腿关节", "knee": "膝关节", "wheel": "轮毂电机"}
+    MEASUREMENTS = {"winding_temp": "绕组温度", "casing_temp": "壳体温度", "current": "电流"}
 
-        return card_scroll
+    @staticmethod
+    def _label(value="", role="muted"):
+        label = QLabel(value)
+        label.setProperty("role", role)
+        return label
+
+    def _motor_key(self, signal):
+        parts = signal["id"].split("_", 2)
+        if len(parts) == 3 and parts[0] in self.LEG_NAMES and parts[1] in self.MOTOR_NAMES and parts[2] in self.MEASUREMENTS:
+            return tuple(parts)
+        return None
+
+    def _reading(self, signal):
+        label = self._label("—", "thermalValue")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setToolTip(signal["name"])
+        self.values_labels[signal["name"]] = label
+        return label
+
+    def _generic_readings(self, signals):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.setSpacing(6)
+        for row, signal in enumerate(signals):
+            name = self._label(signal["name"])
+            name.setWordWrap(True)
+            name.setToolTip(signal["name"])
+            grid.addWidget(name, row, 0)
+            grid.addWidget(self._reading(signal), row, 1)
+        grid.setColumnStretch(0, 2)
+        grid.setColumnStretch(1, 1)
+        grid.setRowStretch(len(signals), 1)
+        scroll.setWidget(page)
+        return scroll
+
+    def _motor_table(self, signals, leg):
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(6, 5, 6, 5)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(5)
+        for col, name in enumerate(("电机", *self.MEASUREMENTS.values())):
+            label = self._label(name, "small")
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter if col else Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(label, 0, col)
+        signal_map = {self._motor_key(sig)[1:]: sig for sig in signals}
+        for row, (motor, name) in enumerate(self.MOTOR_NAMES.items(), 1):
+            label = self._label(name, "thermalMotor")
+            grid.addWidget(label, row, 0)
+            for col, measurement in enumerate(self.MEASUREMENTS, 1):
+                sig = signal_map.get((motor, measurement))
+                cell = self._reading(sig) if sig else self._label("—", "thermalValue")
+                cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                grid.addWidget(cell, row, col)
+        for col in range(1, 4):
+            grid.setColumnStretch(col, 1)
+        return page
+
+    def _ut_grid(self, signals):
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(5, 5, 5, 5)
+        grid.setSpacing(8)
+        for i, signal in enumerate(signals):
+            cell = QFrame()
+            cell.setProperty("role", "inset")
+            box = QVBoxLayout(cell)
+            box.setContentsMargins(8, 6, 8, 6)
+            box.setSpacing(3)
+            name = self._label(f"CH{signal.get('ch', i + 1)}", "small")
+            name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            box.addWidget(name)
+            box.addWidget(self._reading(signal))
+            grid.addWidget(cell, i // 4, i % 4)
+        for col in range(4):
+            grid.setColumnStretch(col, 1)
+        return page
+
+    def _sync_motor_curves(self, index):
+        if not hasattr(self, "curve_scope") or index < 0:
+            return
+        leg = self.motor_tabs.tabBar().tabData(index)
+        scope = self.curve_scope.findData(leg)
+        if scope >= 0:
+            self.curve_scope.setCurrentIndex(scope)
 
     def _build_detail_panels(self,snapshot):
         """布置传感器详情和热成像视频，两个面板平分宽度。"""
         panel_row = QHBoxLayout()
         panel_row.setSpacing(12)
 
-        sensor = QGroupBox("传感器详情")
+        sensor = QGroupBox("实时趋势")
         sensor_layout = QVBoxLayout(sensor)
-        # sensor 是现有的「传感器详情」面板。第二个参数表示按钮属于这个面板。
+        sensor_layout.setSpacing(8)
+        controls = QHBoxLayout()
+        controls.addWidget(self._label("测点分组", "small"))
+        self.curve_scope = QComboBox()
+        controls.addWidget(self.curve_scope)
+        controls.addStretch()
         settings_button = QPushButton("曲线显示设置", sensor)
-        # 0 表示按钮不主动分配额外高度；AlignRight 让它靠面板右侧显示。
-        sensor_layout.addWidget(settings_button, 0, Qt.AlignmentFlag.AlignRight)
+        controls.addWidget(settings_button)
         settings_button.clicked.connect(self.show_curve_settings)
+        sensor_layout.addLayout(controls)
+        chart_row = QHBoxLayout()
+        chart_row.setSpacing(8)
+        sensor_layout.addLayout(chart_row, 1)
 
         # Figure 自动布局为上下坐标轴和图例预留空间。
         figure = Figure(figsize=(5.8, 3.3), layout="constrained")
         canvas = _MonitorCanvas(figure)
-        canvas.setMinimumHeight(310)
+        canvas.setMinimumHeight(260)
+        canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.canvas = canvas
         # 把画布放进「传感器详情」的布局。
         # 1 是伸缩因子，让画布使用面板里可伸缩的空间。
-        sensor_layout.addWidget(canvas,1)
+        chart_row.addWidget(canvas, 1)
+        legend_panel = QFrame()
+        legend_panel.setProperty("role", "inset")
+        legend_layout = QVBoxLayout(legend_panel)
+        legend_layout.setContentsMargins(8, 8, 8, 8)
+        legend_layout.setSpacing(6)
+        self.curve_legend_title = self._label("显示曲线", "small")
+        legend_layout.addWidget(self.curve_legend_title)
+        self.curve_legend = QListWidget()
+        self.curve_legend.setObjectName("thermalLegend")
+        self.curve_legend.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.curve_legend.setMinimumWidth(105)
+        self.curve_legend.setMaximumWidth(150)
+        legend_layout.addWidget(self.curve_legend, 1)
+        chart_row.addWidget(legend_panel)
         current_panel, temp_panel = figure.subfigures(2, 1)  # 整张画布分成上下两块。
         ax_current = current_panel.subplots()  # 上半块放电流坐标轴。
         ax_voltage = ax_current.twinx()
@@ -402,6 +515,7 @@ class ThermalMonitor(QWidget):
             ax.set_prop_cycle(color=colors * 3, linestyle=curve_styles)
         # 按信号 ID 保存曲线对象，供刷新和弹窗共用。
         self.curve_lines = {}
+        self.curve_groups = {}
         for device in snapshot["devices"]:
             for signal in device["signals"]:
                 # 沿用采集规则，只有明确设为 false 的信号才跳过。
@@ -419,6 +533,9 @@ class ThermalMonitor(QWidget):
                 label = signal["name"]
                 line = ax.plot([], [], label=label)[0]
                 self.curve_lines[signal["id"]] = line
+                motor_key = self._motor_key(signal) if device["id"] == "dog" else None
+                group = motor_key[0] if motor_key else ("ut3200" if device["id"] == "ut3200" else "other")
+                self.curve_groups[signal["id"]] = group
         self.curve_colors = {line: line.get_color() for line in self.curve_lines.values()}
 
         self.curve_history_seconds = 60 * 60  # 缓存时长：每条信号保留最近 3600 秒。
@@ -439,29 +556,20 @@ class ThermalMonitor(QWidget):
         ax_power.set_ylabel("Power (W)", color="#FFEB3B")
         ax_power.tick_params(axis="y", colors="#FFEB3B")
         ax_temp.set(xlabel="Time(s)", ylabel="Temperature(°C)")
-        # 与原程序一致：图例在没有采样时也显示。
-        for panel in (current_panel, temp_panel):
-            if any(axis.lines for axis in panel.axes):
-                panel.legend(
-                    loc="outside upper left",
-                    ncols=5,
-                    columnspacing=1.0,
-                    handlelength=1.0,
-                    handletextpad=0.6,
-                    borderpad=0.5,
-                    prop={"family": "Microsoft YaHei", "size": 8},
-                    frameon=False,
-                    borderaxespad=0,
-                )
-
-        # Keep full names on the curves and in settings, abbreviate only the legend.
-        for legend in temp_panel.legends:
-            for label in legend.get_texts():
-                name = label.get_text()
-                if name.startswith("UT3200+ 通道") and name.endswith(" 温度"):
-                    label.set_text("CH" + name[len("UT3200+ 通道"):-3].strip())
-                elif name.startswith("左前腿髋关节"):
-                    label.set_text(name.replace("左前腿髋关节", "左前髋"))
+        ax_current.set(xlabel="", ylabel="电流 (A)")
+        ax_temp.set(xlabel="时间 (s)", ylabel="温度 (°C)")
+        ax_voltage.set_ylabel("电压 (V)")
+        ax_power.set_ylabel("功率 (W)")
+        self.curve_empty_labels = {}
+        for ax in (ax_current, ax_temp):
+            self.curve_empty_labels[ax] = ax.text(
+                0.5, 0.5, "等待采集数据", ha="center", va="center",
+                fontsize=10, transform=ax.transAxes, color="#b1b4bf")
+            ax.tick_params(axis="y", labelleft=False)
+        for group, label in (*self.LEG_NAMES.items(), ("ut3200", "UT3200"), ("other", "其他测点")):
+            if group in self.curve_groups.values():
+                self.curve_scope.addItem(label, group)
+        self.curve_scope.addItem("自定义", "custom")
         # 保留自动布局引擎，供尺寸变化或设置更新时恢复。
         self.curve_layout_engine = figure.get_layout_engine()
 
@@ -490,7 +598,44 @@ class ThermalMonitor(QWidget):
 
         panel_row.addWidget(sensor, 3)
         panel_row.addWidget(ircam, 2)
+        self.curve_scope.currentIndexChanged.connect(self._select_curve_scope)
+        self._select_curve_scope(self.curve_scope.currentIndex())
         return panel_row
+
+    def _select_curve_scope(self, index):
+        group = self.curve_scope.itemData(index)
+        if group == "custom":
+            return
+        for sid, line in self.curve_lines.items():
+            line.set_visible(self.curve_groups[sid] == group)
+        self._refresh_curve_legend()
+        self.redraw_curves(force=True)
+
+    def _refresh_curve_legend(self):
+        self.curve_legend.clear()
+        for line in self.curve_lines.values():
+            if not line.get_visible():
+                continue
+            full = line.get_label()
+            name = full
+            for old, short in (("左前腿", "左前"), ("右前腿", "右前"), ("左后腿", "左后"),
+                               ("右后腿", "右后"), ("关节", ""), ("轮毂电机", "轮"),
+                               ("温度", ""), ("UT3200+ 通道", "CH")):
+                name = name.replace(old, short)
+            name = name.strip()
+            item = QListWidgetItem(name)
+            item.setToolTip(full)
+            swatch = QPixmap(24, 10)
+            swatch.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(swatch)
+            style = {"--": Qt.PenStyle.DashLine, "-.": Qt.PenStyle.DashDotLine,
+                     ":": Qt.PenStyle.DotLine}.get(line.get_linestyle(), Qt.PenStyle.SolidLine)
+            painter.setPen(QPen(QColor(line.get_color()), 2, style))
+            painter.drawLine(1, 5, 23, 5)
+            painter.end()
+            item.setIcon(QIcon(swatch))
+            self.curve_legend.addItem(item)
+        self.curve_legend_title.setText(f"显示曲线 · {self.curve_legend.count()}")
 
     def show_curve_settings(self):
         """点击「曲线显示设置」时，打开设置弹窗。"""
@@ -511,7 +656,16 @@ class ThermalMonitor(QWidget):
             button.setChecked(seconds == self.curve_window_seconds)
             time_row.addWidget(button)  # 把按钮放到刚才创建的横向布局中。
 
-        layout.addWidget(QLabel("显示曲线", dialog))  # 下方为曲线复选框列表。
+        layout.addWidget(QLabel("显示曲线", dialog))
+        filter_row = QHBoxLayout()
+        search = QLineEdit(dialog)
+        search.setPlaceholderText("搜索测点名称")
+        filter_row.addWidget(search, 1)
+        select_visible = QPushButton("全选匹配项", dialog)
+        clear_visible = QPushButton("取消匹配项", dialog)
+        filter_row.addWidget(select_visible)
+        filter_row.addWidget(clear_visible)
+        layout.addLayout(filter_row)
         # 滚动区承载复选框列表，最大高度由下方设置。
         curve_scroll = QScrollArea(dialog)
         curve_scroll.setWidgetResizable(True)  # 列表宽度跟随弹窗调整。
@@ -530,6 +684,19 @@ class ThermalMonitor(QWidget):
             list_layout.addWidget(checkbox)  # 把这一项放进弹窗的纵向布局。
             checkboxes[sid] = checkbox  # 点“确定”时，通过同一个 ID 找回对应的线
         # 4. 把整页交给滚动区，再把滚动区放到弹窗的“显示曲线”标题下方
+        def filter_curves(query):
+            query = query.strip().casefold()
+            for checkbox in checkboxes.values():
+                checkbox.setVisible(query in checkbox.text().casefold())
+
+        def set_filtered(checked):
+            for checkbox in checkboxes.values():
+                if not checkbox.isHidden():
+                    checkbox.setChecked(checked)
+
+        search.textChanged.connect(filter_curves)
+        select_visible.clicked.connect(lambda: set_filtered(True))
+        clear_visible.clicked.connect(lambda: set_filtered(False))
         curve_scroll.setWidget(curve_list)
         layout.addWidget(curve_scroll)
 
@@ -548,6 +715,10 @@ class ThermalMonitor(QWidget):
             for sid, checkbox in checkboxes.items():
                 # isChecked() 读出用户的选择，再交给同一 ID 对应的曲线。
                 self.curve_lines[sid].set_visible(checkbox.isChecked())
+            self.curve_scope.blockSignals(True)
+            self.curve_scope.setCurrentIndex(self.curve_scope.findData("custom"))
+            self.curve_scope.blockSignals(False)
+            self._refresh_curve_legend()
             self.curve_window_seconds = time_group.checkedId()  # 按钮 ID 对应显示时长（秒）。
             self.redraw_curves(force=True)  # 勾选状态已改变，立即按当前缓存重画。
         dialog.deleteLater()  # 无论点确定、取消还是右上角 ×，都回收这次弹窗。
@@ -565,28 +736,76 @@ class ThermalMonitor(QWidget):
         status_log.document().setDocumentMargin(margin)
         line_height = status_log.fontMetrics().lineSpacing()
         frame = status_log.frameWidth()
-        # 状态框高度预留三行文字、上下留白和边框。
-        status_log.setFixedHeight(3 * line_height + 2 * margin + 2 * frame)
+        # 留出两行设备状态，完整记录仍可滚动查看。
+        status_log.setFixedHeight(2 * line_height + 2 * margin + 2 * frame)
         self.status_log = status_log
         return status_log
 
     # ── 实时监控卡片与定时刷新 ──────────────────────────────
 
     def build_monitor_page(self, snapshot):
-        # 创建「实时监控」页。各个设备组会从上往下放进这个布局。
         page = QWidget()
         page.setObjectName("thermalReadings")
-        page_layout = QVBoxLayout(page)
-
-        # 字典里的标签属于当前页面。以后初始化重建页面时，要重新登记新标签。
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
         self.values_labels.clear()
-
-        # 传入 page_layout，表示这次需要建卡，并用启动快照填上初始读数。
-        self.update_monitor_cards(snapshot, page_layout)
-
-        # 底部留出伸缩空间，让设备组靠页面顶部排列。
-        page_layout.addStretch()
+        self.measurement_counts = {}
+        devices = {device["id"]: device for device in snapshot["devices"]}
+        dog = devices.get("dog", {"signals": []})
+        dog_signals = [sig for sig in dog["signals"] if sig["enabled"] is not False]
+        robot_panel = QGroupBox("机器狗电机监测")
+        robot_layout = QVBoxLayout(robot_panel)
+        robot_layout.setSpacing(4)
+        self.dog_count = self._label("", "small")
+        self.measurement_counts["dog"] = self.dog_count
+        robot_layout.addWidget(self.dog_count)
+        self.motor_tabs = QTabWidget()
+        self.motor_tabs.setObjectName("thermalTabs")
+        for leg, name in self.LEG_NAMES.items():
+            signals = [sig for sig in dog_signals if self._motor_key(sig) and self._motor_key(sig)[0] == leg]
+            if signals:
+                index = self.motor_tabs.addTab(self._motor_table(signals, leg), name)
+                self.motor_tabs.tabBar().setTabData(index, leg)
+        extra = [sig for sig in dog_signals if not self._motor_key(sig)]
+        if extra:
+            index = self.motor_tabs.addTab(self._generic_readings(extra), "其他测点")
+            self.motor_tabs.tabBar().setTabData(index, "other")
+        if not self.motor_tabs.count():
+            self.motor_tabs.addTab(self._label("未配置机器狗测点"), "测点")
+        robot_layout.addWidget(self.motor_tabs)
+        layout.addWidget(robot_panel, 3)
+        external = QGroupBox("外部温度与测量")
+        external_layout = QVBoxLayout(external)
+        external_layout.setSpacing(4)
+        self.external_tabs = QTabWidget()
+        self.external_tabs.setObjectName("thermalTabs")
+        self.external_count = self._label("", "small")
+        external_layout.addWidget(self.external_count)
+        self.external_tabs.currentChanged.connect(self._external_count_changed)
+        for device in snapshot["devices"]:
+            if device["id"] == "dog":
+                continue
+            signals = [sig for sig in device["signals"] if sig["enabled"] is not False]
+            if not signals:
+                continue
+            content = self._ut_grid(signals) if device["id"] == "ut3200" else self._generic_readings(signals)
+            index = self.external_tabs.addTab(content, "UT3200+" if device["id"] == "ut3200" else device["name"])
+            self.external_tabs.tabBar().setTabData(index, device["id"])
+        if not self.external_tabs.count():
+            self.external_tabs.addTab(self._label("未配置外部测点"), "测点")
+        external_layout.addWidget(self.external_tabs)
+        layout.addWidget(external, 2)
+        self._last_counts = {}
+        self.update_monitor_cards(snapshot)
         return page
+
+    def _external_count_changed(self, index):
+        if not hasattr(self, "_last_counts"):
+            return
+        device = self.external_tabs.tabBar().tabData(index) if index >= 0 else None
+        valid, total = self._last_counts.get(device, (0, 0))
+        self.external_count.setText(f"有效读数 {valid} / {total}")
 
     def refresh_readings(self):
         snapshot = BLL_GetDevicesSnapshot()
@@ -687,6 +906,7 @@ class ThermalMonitor(QWidget):
         self.canvas.draw_idle()
 
     def apply_colors(self, colors):
+        self._monitor_colors = colors
         light = ("#08737b", "#995b09", "#ae3060", "#205abb", "#486a16",
                  "#793cbc", "#ad4822", "#106847", "#364bad", "#ac243a")
         figure = self.canvas.figure
@@ -696,11 +916,6 @@ class ThermalMonitor(QWidget):
             curves = [line for axis in panel.axes for line in axis.lines if line in self.curve_colors]
             for i, line in enumerate(curves):
                 line.set_color(light[i % len(light)] if colors["base"] == "#edf2f8" else self.curve_colors[line])
-            for legend in panel.legends:
-                for label in legend.get_texts():
-                    label.set_color(colors["ink"])
-                for handle, curve in zip(legend.legend_handles, curves):
-                    handle.set_color(curve.get_color())
         for ax in self.curve_axes:
             ax.set_facecolor(colors["inset"])
             ax.tick_params(colors=colors["muted"], labelsize=8)
@@ -713,6 +928,9 @@ class ThermalMonitor(QWidget):
             elif not ax.lines:
                 ax.yaxis.set_visible(False)
                 ax.spines["right"].set_visible(False)
+        for label in self.curve_empty_labels.values():
+            label.set_color(colors["muted"])
+        self._refresh_curve_legend()
         if self.canvas.isVisible():
             self.canvas.draw_idle()
 
@@ -744,47 +962,22 @@ class ThermalMonitor(QWidget):
 
         self.ircam_label.setPixmap(pixmap)
 
-    def update_monitor_cards(self, snapshot,page_layout=None,*, on_signal=None):
-        # 建卡和刷新共用这一组循环，遍历顺序沿用 JSON 中的顺序。
+    def update_monitor_cards(self, snapshot, *, on_signal=None):
         for device in snapshot["devices"]:
-            grid = None
-            card_index = 0
+            valid = total = 0
             for signal in device["signals"]:
                 if signal["enabled"] is False:
                     continue
-
-                # 定时刷新通过回调采集曲线样本，初次建卡不传回调。
+                total += 1
+                try:
+                    valid += int(isfinite(float(signal["value"])))
+                except (TypeError, ValueError):
+                    pass
                 if on_signal is not None:
                     on_signal(signal)
-                signal_name = signal["name"]
-
-                if page_layout is not None:
-                    # 遇到该设备第一条可显示的信号时，才创建设备组。
-                    # 同一设备的读数卡共用一个网格。
-                    if grid is None:
-                        group = QGroupBox(device["name"])
-                        grid = QGridLayout(group)
-                        page_layout.addWidget(group)
-
-                    # 信号名称作为卡片标题。卡片里的QLabel专门显示读数。
-                    card = QGroupBox(f"通道 {signal['ch']}" if device["id"] == "ut3200" else signal_name)
-                    card.setToolTip(signal_name)
-                    card_layout = QVBoxLayout(card)
-                    label = QLabel()
-                    label.setProperty("role", "value")
-                    card_layout.addWidget(label)
-                    # 按信号名称登记读数标签，刷新时直接查找对应控件。
-                    self.values_labels[signal_name] = label
-                    # 每行八张卡片，停用信号不占用位置。
-                    row,column = divmod(card_index,8)
-                    grid.addWidget(card,row,column)
-                    card_index += 1
-                else:
-                    # 刷新时按名称取出建卡阶段保存的 QLabel。
-                    # 当前页面里没有对应卡片时，跳过这条信号。
-                    label = self.values_labels.get(signal_name)
-                    if label is None:
-                        continue
+                label = self.values_labels.get(signal["name"])
+                if label is None:
+                    continue
                 value = signal["value"]
                 fmt = signal["fmt"]
                 unit = signal["unit"]
@@ -798,7 +991,9 @@ class ThermalMonitor(QWidget):
                         text = str(value)
                 else:
                     text = str(value)
-                label.setText("—" if text == "—" else f"{text} {unit}")
+                formatted = "—" if text == "—" else f"{text} {unit}"
+                if label.text() != formatted:
+                    label.setText(formatted)
                 # 越限时用红色。空样式会恢复标签的默认字体颜色。
                 is_alarm = signal["id"] in self.temperature_alarm_states
                 style = "color: #ff6b6b;" if is_alarm else ""
@@ -806,6 +1001,11 @@ class ThermalMonitor(QWidget):
                 # 颜色变化时才设置，避免每次定时刷新都重复设置。
                 if label.styleSheet() != style:
                     label.setStyleSheet(style)
+
+            self._last_counts[device["id"]] = (valid, total)
+        online, total = self._last_counts.get("dog", (0, 0))
+        self.dog_count.setText(f"有效读数 {online} / {total}   ·   选择腿位查看测点")
+        self._external_count_changed(self.external_tabs.currentIndex())
 
     def collect_curve_sample(self, signal,read_at):
         sid = signal["id"]
@@ -880,6 +1080,17 @@ class ThermalMonitor(QWidget):
             ax.relim(visible_only=True)  # 根据当前可见曲线重新计算数据范围。
             ax.autoscale_view(scalex=False)  # 自动调整纵轴，横轴由上一行 set_xlim 指定。
 
+        for ax, placeholder in self.curve_empty_labels.items():
+            axes = self.curve_axes[:3] if ax is self.curve_axes[0] else (ax,)
+            selected = [line for axis in axes for line in axis.lines if line.get_visible()]
+            has_data = any(any(isfinite(float(y)) for y in line.get_ydata()) for line in selected)
+            placeholder.set_text("等待采集数据" if selected else "当前分组无此类测点")
+            placeholder.set_visible(not has_data)
+            ax.tick_params(axis="y", labelleft=has_data)
+        for ax in self.curve_axes[1:3]:
+            visible = any(line.get_visible() for line in ax.lines)
+            ax.yaxis.set_visible(visible)
+            ax.spines["right"].set_visible(visible)
         self.dirty_curve_ids.clear()
         if self.canvas.isVisible():
             self.canvas.draw_idle()

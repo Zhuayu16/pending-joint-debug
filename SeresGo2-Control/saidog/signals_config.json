@@ -13,7 +13,7 @@
           "name": "左前腿髋关节绕组温度",
           "unit": "°C",
           "min": -20,
-          "max": 24,
+          "max": 150,
           "fmt": "{:.1f}"
         },
         {
@@ -22,13 +22,418 @@
           "name": "左前腿髋关节壳体温度",
           "unit": "°C",
           "min": -20,
-          "max": 24,
+          "max": 150,
           "fmt": "{:.1f}"
         },
         {
           "id": "fl_hip_current",
           "enabled": null,
           "name": "左前腿髋关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fl_thigh_winding_temp",
+          "enabled": null,
+          "name": "左前腿大腿关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_thigh_casing_temp",
+          "enabled": null,
+          "name": "左前腿大腿关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_thigh_current",
+          "enabled": null,
+          "name": "左前腿大腿关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fl_knee_winding_temp",
+          "enabled": null,
+          "name": "左前腿膝关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_knee_casing_temp",
+          "enabled": null,
+          "name": "左前腿膝关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_knee_current",
+          "enabled": null,
+          "name": "左前腿膝关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fl_wheel_winding_temp",
+          "enabled": null,
+          "name": "左前腿轮毂电机绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_wheel_casing_temp",
+          "enabled": null,
+          "name": "左前腿轮毂电机壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fl_wheel_current",
+          "enabled": null,
+          "name": "左前腿轮毂电机电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fr_hip_winding_temp",
+          "enabled": null,
+          "name": "右前腿髋关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_hip_casing_temp",
+          "enabled": null,
+          "name": "右前腿髋关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_hip_current",
+          "enabled": null,
+          "name": "右前腿髋关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fr_thigh_winding_temp",
+          "enabled": null,
+          "name": "右前腿大腿关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_thigh_casing_temp",
+          "enabled": null,
+          "name": "右前腿大腿关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_thigh_current",
+          "enabled": null,
+          "name": "右前腿大腿关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fr_knee_winding_temp",
+          "enabled": null,
+          "name": "右前腿膝关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_knee_casing_temp",
+          "enabled": null,
+          "name": "右前腿膝关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_knee_current",
+          "enabled": null,
+          "name": "右前腿膝关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "fr_wheel_winding_temp",
+          "enabled": null,
+          "name": "右前腿轮毂电机绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_wheel_casing_temp",
+          "enabled": null,
+          "name": "右前腿轮毂电机壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "fr_wheel_current",
+          "enabled": null,
+          "name": "右前腿轮毂电机电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rl_hip_winding_temp",
+          "enabled": null,
+          "name": "左后腿髋关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_hip_casing_temp",
+          "enabled": null,
+          "name": "左后腿髋关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_hip_current",
+          "enabled": null,
+          "name": "左后腿髋关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rl_thigh_winding_temp",
+          "enabled": null,
+          "name": "左后腿大腿关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_thigh_casing_temp",
+          "enabled": null,
+          "name": "左后腿大腿关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_thigh_current",
+          "enabled": null,
+          "name": "左后腿大腿关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rl_knee_winding_temp",
+          "enabled": null,
+          "name": "左后腿膝关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_knee_casing_temp",
+          "enabled": null,
+          "name": "左后腿膝关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_knee_current",
+          "enabled": null,
+          "name": "左后腿膝关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rl_wheel_winding_temp",
+          "enabled": null,
+          "name": "左后腿轮毂电机绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_wheel_casing_temp",
+          "enabled": null,
+          "name": "左后腿轮毂电机壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rl_wheel_current",
+          "enabled": null,
+          "name": "左后腿轮毂电机电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rr_hip_winding_temp",
+          "enabled": null,
+          "name": "右后腿髋关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_hip_casing_temp",
+          "enabled": null,
+          "name": "右后腿髋关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_hip_current",
+          "enabled": null,
+          "name": "右后腿髋关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rr_thigh_winding_temp",
+          "enabled": null,
+          "name": "右后腿大腿关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_thigh_casing_temp",
+          "enabled": null,
+          "name": "右后腿大腿关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_thigh_current",
+          "enabled": null,
+          "name": "右后腿大腿关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rr_knee_winding_temp",
+          "enabled": null,
+          "name": "右后腿膝关节绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_knee_casing_temp",
+          "enabled": null,
+          "name": "右后腿膝关节壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_knee_current",
+          "enabled": null,
+          "name": "右后腿膝关节电流",
+          "unit": "A",
+          "min": 0,
+          "max": 50,
+          "fmt": "{:.2f}"
+        },
+        {
+          "id": "rr_wheel_winding_temp",
+          "enabled": null,
+          "name": "右后腿轮毂电机绕组温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_wheel_casing_temp",
+          "enabled": null,
+          "name": "右后腿轮毂电机壳体温度",
+          "unit": "°C",
+          "min": -20,
+          "max": 150,
+          "fmt": "{:.1f}"
+        },
+        {
+          "id": "rr_wheel_current",
+          "enabled": null,
+          "name": "右后腿轮毂电机电流",
           "unit": "A",
           "min": 0,
           "max": 50,

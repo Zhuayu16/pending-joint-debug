@@ -118,7 +118,8 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn("stairs", manual.choice_buttons)
         self.assertNotIn("turn", manual.choice_buttons)
         self.assertNotIn("euler", manual.choice_buttons)
-        for gait in ("fast", "reverse", "in_place"):
+        self.assertNotIn("in_place", manual.choice_buttons)
+        for gait in ("fast", "reverse", "yaw_left"):
             with self.subTest(gait=gait):
                 manual.choice_buttons[gait].click()
                 self.assertTrue(manual.send.isEnabled())
@@ -140,7 +141,7 @@ class WindowTests(unittest.TestCase):
         manual = self.window.manual
         self.assertEqual(
             set(manual.choice_buttons),
-            {"stand", "walk", "idle", "custom", "fast", "reverse", "left", "right", "yaw_left", "yaw_right", "in_place"},
+            {"stand", "walk", "idle", "custom", "fast", "reverse", "left", "right", "yaw_left", "yaw_right"},
         )
         self.assertEqual(manual.choice_buttons["walk"].text(), "前进")
 
@@ -237,13 +238,14 @@ class WindowTests(unittest.TestCase):
         window.go_to("robot")
         window.manual.choice_buttons["stand"].click()
         window.manual.send.click()
-        self.assertEqual(window.session.last_signal["signal"], "CMD_STAND")
-        self.assertTrue(window.session.last_signal["packet"].startswith("SERES,C,"))
-        self.assertIn("CMD_STAND", window.manual.signal_name.text())
+        self.assertEqual(window.session.last_signal["signal"], "StandUp")
+        self.assertEqual(window.session.last_signal["packet"], "StandUp")
+        self.assertIn("StandUp", window.manual.signal_name.text())
+        self.assertIn("发送目标", window.manual.destination.text())
         self.assertEqual(window.footer_phase.text(), "就绪")
         window.go_to("tests")
         window.tests.run.click()
-        self.assertEqual(window.session.last_signal["signal"], "CMD_IDLE")
+        self.assertEqual(window.session.last_signal["signal"], "BalanceStand")
         self.assertEqual(window.footer_phase.text(), "就绪")
         window.session.journal.append("2026-11-18T13:36:41+08:00", "模拟设备", "通信", "模拟设备已断开")
         reopened = start.MainWindow(self.path)
@@ -270,13 +272,13 @@ class WindowTests(unittest.TestCase):
         window.manual.limit.setChecked(False)
         window.manual.send.click()
         payload, _ = receiver.recvfrom(2048)
-        self.assertEqual(window.session.last_signal["signal"], "CMD_FORWARD")
+        self.assertEqual(window.session.last_signal["signal"], "Move")
         self.assertEqual(payload.decode("utf-8"), window.session.last_signal["packet"])
-        self.assertIn("CMD_FORWARD", payload.decode("utf-8"))
+        self.assertTrue(payload.decode("utf-8").startswith("Move,"))
         self.assertTrue(window.stop_btn.isEnabled())
         window.stop_btn.click()
         stop_payload, _ = receiver.recvfrom(2048)
-        self.assertIn("CMD_STOP", stop_payload.decode("utf-8"))
+        self.assertEqual(stop_payload.decode("utf-8"), "StopMove")
         self.assertEqual(window.footer_phase.text(), "就绪")
 
     def test_global_emergency_stop_requires_stop_confirmation_and_reset(self):

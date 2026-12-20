@@ -141,14 +141,14 @@ class ControlSession(C.QObject):
 
     def stop(self):
         if isinstance(self.transport, DisconnectedTransport):
-            self.emit_control("CMD_STOP", host=self.control_host, port=self.control_port)
+            self.emit_control("StopMove", host=self.control_host, port=self.control_port)
             return
         self.runner.cancel(monotonic())
         self.tick()
 
     def emergency_stop(self):
         if isinstance(self.transport, DisconnectedTransport):
-            self.emit_control("CMD_ESTOP", host=self.control_host, port=self.control_port)
+            self.emit_control("Damp", host=self.control_host, port=self.control_port)
             self.runner.emergency_latched = True
             self.tick()
             return
@@ -159,7 +159,7 @@ class ControlSession(C.QObject):
         import socket
 
         self.control_seq += 1
-        body = packet(self.control_seq, signal, fields)
+        body = packet(signal, fields)
         host = str(host).strip()
         self.control_host = host
         self.control_port = int(port)
@@ -175,7 +175,7 @@ class ControlSession(C.QObject):
                 detail = f"UDP 已发往 {host}:{int(port)}"
             except (OSError, ValueError) as exc:
                 detail = f"UDP 发送失败：{exc}"
-        self.control_open = signal not in ("CMD_STOP", "CMD_ESTOP")
+        self.control_open = signal not in ("StopMove", "Damp")
         self.last_signal = {
             "signal": signal, "packet": body, "interface": interface_text(host, int(port)),
             "detail": detail, "sent": sent,
@@ -392,7 +392,7 @@ class MainWindow(W.QMainWindow):
         super().__init__()
         self.setWindowTitle(f"赛力斯 · 四足机器狗能量管理平台  {APP_VERSION}")
         self.resize(self.DESIGN_WIDTH, self.DESIGN_HEIGHT)
-        self.setMinimumSize(1020, 680)
+        self.setMinimumSize(1080, 700)
         self._leave = False
         self._close_dialog_open = False
         self._theme_name = "dark"
@@ -467,6 +467,8 @@ class MainWindow(W.QMainWindow):
         scroll = W.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
+        scroll.viewport().setObjectName("pageViewport")
+        scroll.viewport().setAutoFillBackground(False)
         return scroll
 
     def _thermal_readings(self):
@@ -518,16 +520,16 @@ class MainWindow(W.QMainWindow):
         shell = W.QWidget()
         shell.setObjectName("content")
         top = W.QVBoxLayout(shell)
-        top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(0)
+        top.setContentsMargins(12, 10, 12, 6)
+        top.setSpacing(10)
         self.toolbar = self._toolbar()
         top.addWidget(self.toolbar)
         workspace = W.QHBoxLayout()
-        workspace.setSpacing(0)
+        workspace.setSpacing(12)
         self.sidebar = self._navigation()
         workspace.addWidget(self.sidebar)
         center = W.QHBoxLayout()
-        center.setContentsMargins(15, 13, 13, 13)
+        center.setContentsMargins(0, 0, 0, 0)
         center.setSpacing(0)
         self.work_area = PanelSplit(
             C.Qt.Horizontal, self._workspace_split,
@@ -558,7 +560,7 @@ class MainWindow(W.QMainWindow):
             self._set_theme(self._theme_name)
             self.inspector.set_ui_scale(factor)
         self.path.setVisible(self.width() >= 1250 * factor)
-        self.sidebar.setFixedWidth(max(170, min(round(172 * factor), round(self.width() * 0.12))))
+        self.sidebar.setFixedWidth(max(170, min(round(184 * factor), round(self.width() * 0.145))))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -570,7 +572,7 @@ class MainWindow(W.QMainWindow):
         bar.setObjectName("top")
         layout = W.QHBoxLayout(bar)
         layout.setContentsMargins(14, 7, 13, 7)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
         bar.setFixedHeight(64)
         self.brand_mark = text()
         self.brand_mark.setObjectName("seresLogo")
@@ -582,19 +584,29 @@ class MainWindow(W.QMainWindow):
         title = W.QVBoxLayout()
         title.setSpacing(0)
         title.addWidget(text("四足机器狗测试控制台", "brand"))
-        title.addWidget(text(f"版本 {APP_VERSION}", "small"))
+        version = text(f"版本 {APP_VERSION}", "small")
+        version.setObjectName("versionChip")
+        title.addWidget(version, 0, C.Qt.AlignLeft)
         layout.addLayout(title)
-        layout.addSpacing(12)
+        layout.addSpacing(8)
         self.path = text("设备总览", "muted")
+        self.path.setObjectName("linkChip")
         self.path.setMinimumWidth(0)
-        self.path.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Preferred)
-        layout.addWidget(self.path, 1)
+        self.path.setSizePolicy(W.QSizePolicy.Preferred, W.QSizePolicy.Preferred)
+        layout.addWidget(self.path)
+        layout.addStretch(1)
         self.dog_capture_btn = action("机器狗开始采集", lambda: self._toggle_capture("udp_button"))
         self.ut3200_capture_btn = action("UT3200开始采集", lambda: self._toggle_capture("ut3200_button"))
         self.ircam_capture_btn = action("IRCam开始采集", lambda: self._toggle_capture("IRCam_button"))
+        capture_strip = W.QFrame()
+        capture_strip.setObjectName("captureStrip")
+        capture_layout = W.QHBoxLayout(capture_strip)
+        capture_layout.setContentsMargins(4, 4, 4, 4)
+        capture_layout.setSpacing(4)
         for button in (self.dog_capture_btn, self.ut3200_capture_btn, self.ircam_capture_btn):
             button.setProperty("role", "capture")
-            layout.addWidget(button)
+            capture_layout.addWidget(button)
+        layout.addWidget(capture_strip)
         self.language_btn = action("English", self._toggle_language)
         layout.addWidget(self.language_btn)
         self.theme_button = action("切换浅色", self._toggle_theme)
@@ -646,7 +658,7 @@ class MainWindow(W.QMainWindow):
         side = W.QFrame()
         side.setObjectName("side")
         layout = W.QVBoxLayout(side)
-        layout.setContentsMargins(11, 17, 11, 11)
+        layout.setContentsMargins(10, 16, 10, 10)
         layout.setSpacing(8)
         layout.addWidget(text("工作区", "small"))
         self.navigator = {}
@@ -914,7 +926,7 @@ def main():
     app = W.QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setOrganizationName("SERES-Go2")
-    app.setApplicationName("ControlDesk")
+    app.setApplicationName("ControlDesk-ui0.6")
     data = Path(C.QStandardPaths.writableLocation(C.QStandardPaths.AppLocalDataLocation))
     try:
         data.mkdir(parents=True, exist_ok=True)

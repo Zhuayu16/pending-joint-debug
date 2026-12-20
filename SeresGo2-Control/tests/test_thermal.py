@@ -60,6 +60,28 @@ class ThermalTests(unittest.TestCase):
             raise TimeoutError("test watchdog")
         return len(data)
 
+    def test_thermal_matrix_and_curve_scope_preserve_measurements(self):
+        from saidog.BLL_datahub_v import BLL_GetDevicesSnapshot
+
+        snapshot = BLL_GetDevicesSnapshot()
+        signals = [signal for device in snapshot["devices"] for signal in device["signals"]
+                   if signal["enabled"] is not False]
+        self.assertEqual(set(self.m.values_labels), {signal["name"] for signal in signals})
+        for index, signal in enumerate(signals):
+            signal["value"] = index + 1
+        self.m.update_monitor_cards(snapshot, on_signal=lambda signal:
+                                    self.m.collect_curve_sample(signal, 1.0))
+        self.m.redraw_curves(force=True)
+        self.assertTrue(all(label.text() != "—" for label in self.m.values_labels.values()))
+        for index in range(self.m.motor_tabs.count()):
+            self.m.motor_tabs.setCurrentIndex(index)
+            group = self.m.motor_tabs.tabBar().tabData(index)
+            self.assertEqual(self.m.curve_scope.currentData(), group)
+            self.assertEqual({sid for sid, line in self.m.curve_lines.items() if line.get_visible()},
+                             {sid for sid, scope in self.m.curve_groups.items() if scope == group})
+        self.assertTrue(all(self.m.curve_sample[sid] for sid in self.m.curve_lines))
+        self.assertTrue(all(not panel.legends for panel in self.m.canvas.figure.subfigs))
+
     def dispose(self):
         self.window.close()
         self.wait_for(lambda: not self.window.isVisible(), 5)

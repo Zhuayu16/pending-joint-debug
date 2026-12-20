@@ -8,7 +8,7 @@ from qtpy import QtWidgets as W
 from appearance import PanelSplit, action, card, controls, text
 from graphics import BarChart, LineChart, RobotView
 from localization import display
-from control_signals import COMMAND_PORT, SIGNAL_NAMES, WALK_SIGNALS, signal_for_step
+from control_signals import COMMAND_PORT, SIGNAL_NAMES, WALK_LABELS, interface_text, packet, signal_for_step
 from motion_control import (
     GAIT_PRESETS, GAITS, GO2_ACTIONS, GO2_BOOLEAN_ACTIONS, GO2_SETTING_ACTIONS, MAX_DEMO_SPEED, MODES,
     PENDING_MODES, POSTURE_PRESETS, PRESETS, TURN_IN_PLACE, DisconnectedTransport, Scenario, Step,
@@ -98,9 +98,9 @@ class Overview(W.QWidget):
         summary = W.QHBoxLayout()
         self.metrics = []
         self.metric_units = []
-        short_titles = ("左前髋绕组温度", "左前髋壳体温度", "左前髋电流", "UT3200 · CH1")
+        short_titles = ("最高绕组温度", "最高壳体温度", "最大电流", "UT3200 · CH1")
         for short, (_signal_id, title, unit, _fmt) in zip(short_titles, KEY_SIGNALS):
-            panel, body = card(spacing=2, margins=(13, 8, 13, 8))
+            panel, body = card(spacing=4, margins=(14, 10, 14, 10))
             panel.setToolTip(title)
             body.addWidget(text(short, "muted"))
             value = text("—", "metric")
@@ -118,12 +118,12 @@ class Overview(W.QWidget):
         dash.setSpacing(10)
         charts = W.QHBoxLayout()
         self.temp_plot = LineChart("温度趋势", "°C", (
-            ("fl_hip_winding_temp", "绕组", "#7faeff"),
-            ("fl_hip_casing_temp", "壳体", "#62d6a2"),
-            ("ut3200_ch1", "UT3200-1", "#f0c36a"),
+            ("motor_winding_peak", "最高绕组", "#5c94fa"),
+            ("motor_casing_peak", "最高壳体", "#4cdb90"),
+            ("ut3200_ch1", "UT3200-1", "#fabe52"),
         ))
         self.current_plot = LineChart("电流趋势", "A", (
-            ("fl_hip_current", "电流", "#ff9b9c"),
+            ("motor_current_peak", "最大电流", "#ff7a75"),
         ))
         charts.addWidget(self.temp_plot, 3)
         charts.addWidget(self.current_plot, 2)
@@ -145,7 +145,7 @@ class Overview(W.QWidget):
         table_layout.setSpacing(10)
         stats = W.QHBoxLayout()
         self.stat_labels = []
-        for title in ("最高温度", "最低温度", "平均温度", "有效通道"):
+        for title in ("最高温度", "最低温度", "平均温度", "有效测点"):
             panel, body = card("inset", spacing=4, margins=(10, 7, 10, 7))
             body.addWidget(text(title, "small"))
             value = text("—", "value")
@@ -183,27 +183,49 @@ class Overview(W.QWidget):
         rows = readings or []
         by_id = {row["id"]: row for row in rows}
         values = {}
-        for index, (signal_id, _title, unit, fmt) in enumerate(KEY_SIGNALS):
-            row = by_id.get(signal_id, {})
-            shown = format_signal(row.get("value"), "", row.get("fmt") or fmt)
-            self.metrics[index].setText(shown)
-            self.metric_units[index].setText(row.get("unit") or unit)
-            values[signal_id] = row.get("value")
+        def peak(suffix):
+            numbers = []
+            for row in rows:
+                if not str(row.get("id", "")).endswith(suffix):
+                    continue
+                try:
+                    if row.get("value") not in (None, ""):
+                        numbers.append(float(row["value"]))
+                except (TypeError, ValueError):
+                    continue
+            return max(numbers) if numbers else None
+
+        peaks = (peak("_winding_temp"), peak("_casing_temp"), peak("_current"))
+        for index, (number, unit, fmt) in enumerate((
+            (peaks[0], "°C", "{:.1f}"),
+            (peaks[1], "°C", "{:.1f}"),
+            (peaks[2], "A", "{:.2f}"),
+        )):
+            self.metrics[index].setText("—" if number is None else fmt.format(number))
+            self.metric_units[index].setText(unit)
+        ut_row = by_id.get("ut3200_ch1", {})
+        self.metrics[3].setText(format_signal(ut_row.get("value"), "", ut_row.get("fmt") or "{:.1f}"))
+        self.metric_units[3].setText(ut_row.get("unit") or "°C")
         for row in rows:
             values[row["id"]] = row.get("value")
+        values["motor_winding_peak"] = peaks[0]
+        values["motor_casing_peak"] = peaks[1]
+        values["motor_current_peak"] = peaks[2]
         self.temp_plot.add_sample(now, values)
         self.current_plot.add_sample(now, values)
         bars = []
         temps = []
         for row in rows:
-            if not str(row["id"]).startswith("ut3200_ch"):
-                continue
+            if row.get("unit") != "°C":
+                if not str(row["id"]).startswith("ut3200_ch"):
+                    continue
             try:
                 number = None if row.get("value") in (None, "") else float(row["value"])
             except (TypeError, ValueError):
                 number = None
-            bars.append((f"CH{row.get('ch') or row['id'][-1]}", number))
-            if number is not None:
+            if str(row["id"]).startswith("ut3200_ch"):
+                bars.append((f"CH{row.get('ch') or row['id'][-1]}", number))
+            if row.get("unit") == "°C" and number is not None:
                 temps.append(number)
         self.bar_plot.set_bars(bars)
         if temps:
@@ -269,12 +291,15 @@ class ManualPage(W.QWidget):
         self.control_port.setMaximumWidth(80)
         self.control_host.editingFinished.connect(self._store_endpoint)
         self.control_port.editingFinished.connect(self._store_endpoint)
+        self.control_host.textChanged.connect(self._refresh_signal_panel)
+        self.control_port.textChanged.connect(self._refresh_signal_panel)
         signal_layout.addLayout(controls(text("机器狗地址"), self.control_host, text("指令端口"), self.control_port, None))
-        self.signal_name = text("信号名称  —", "accent")
-        self.signal_interface = text("接口  发送后显示", "muted")
-        self.signal_packet = text("报文  —", "muted")
+        self.destination = text("发送目标  —", "value")
+        self.signal_name = text("待发信号  —", "accent")
+        self.signal_interface = text("接口  —", "muted")
+        self.signal_packet = text("待发报文  —", "value")
         self.signal_status = text("填写机器狗地址后发送。指令端口默认 8091，不使用热管理的 8080。持续时间填 0 表示一直执行，直到停止。", "muted")
-        for label in (self.signal_name, self.signal_interface, self.signal_packet, self.signal_status):
+        for label in (self.destination, self.signal_name, self.signal_interface, self.signal_packet, self.signal_status):
             label.setWordWrap(True)
             signal_layout.addWidget(label)
         root.addWidget(signal_box)
@@ -284,13 +309,13 @@ class ManualPage(W.QWidget):
         self.mode_tabs.setObjectName("workConditions")
         self.mode_tabs.setUsesScrollButtons(True)
         common = (
-            ("stand", "直立", "CMD_STAND"),
-            ("walk", "前进", "CMD_FORWARD"),
-            ("idle", "待机", "CMD_IDLE"),
-            ("custom", "自定义行走", "按所选方向发出对应信号"),
+            ("stand", "直立", "StandUp"),
+            ("walk", "前进", "Move"),
+            ("idle", "待机", "BalanceStand"),
+            ("custom", "自定义行走", "按所选方向发出 Move"),
         )
-        walking = tuple((key, SIGNAL_NAMES[signal], signal)
-                        for key, signal in WALK_SIGNALS.items() if key != "straight")
+        walking = tuple((key, WALK_LABELS[key], "Move")
+                        for key in WALK_LABELS if key != "straight")
         self._add_choices("常用", common)
         self._add_choices("其他行走", walking)
         self.mode_tabs.currentChanged.connect(self._select_tab_choice)
@@ -343,7 +368,7 @@ class ManualPage(W.QWidget):
 
     def _build_parameters(self, layout):
         self.custom, form = card("inset", spacing=5, margins=(8, 5, 8, 5))
-        self.gait = combo({key: SIGNAL_NAMES[signal] for key, signal in WALK_SIGNALS.items()})
+        self.gait = combo(WALK_LABELS)
         self.speed = speed_box(0.4)
         self.speed.setSuffix(" m/s")
         self.duration = integer(1, 600, 30, " s")
@@ -465,14 +490,46 @@ class ManualPage(W.QWidget):
             signal, fields, self.session.control_host, self.session.control_port)
         self._show_signal(result)
 
+    def _endpoint(self):
+        host = self.control_host.text().strip()
+        try:
+            port = int(self.control_port.text().strip() or COMMAND_PORT)
+        except ValueError:
+            port = COMMAND_PORT
+        return host, port
+
+    def _refresh_signal_panel(self):
+        host, port = self._endpoint()
+        target = f"{host}:{port}" if host else f"未填写地址:{port}"
+        self.destination.setText(f"发送目标  {target}")
+        self.signal_interface.setText(f"接口  {interface_text(host, port)}")
+        mapped = None
+        try:
+            mode = self._selected() if self.choice_buttons else None
+        except StopIteration:
+            mode = None
+        if mode and mode not in PENDING_MODES:
+            try:
+                mapped = signal_for_step(self._selected_step(), self._limited(mode))
+            except (ValueError, StopIteration):
+                mapped = None
+        if mapped is None:
+            self.signal_name.setText("待发信号  —")
+            self.signal_packet.setText("待发报文  —")
+        else:
+            signal, fields = mapped
+            title = SIGNAL_NAMES.get(signal, signal)
+            self.signal_name.setText(f"待发信号  {signal}  ·  {title}")
+            self.signal_packet.setText(f"待发报文  {packet(signal, fields)}")
+        result = self.session.last_signal
+        if result:
+            sent = "已发送" if result.get("sent") else "未发送"
+            self.signal_status.setText(f"最近一次{sent}  {result['packet']}  ·  {result['detail']}")
+        elif not host:
+            self.signal_status.setText("填写机器狗地址后发送。指令端口默认 8091，不使用热管理的 8080。持续时间填 0 表示一直执行，直到停止。")
+
     def _show_signal(self, result):
-        if not result:
-            return
-        title = SIGNAL_NAMES.get(result["signal"], result["signal"])
-        self.signal_name.setText(f"信号名称  {result['signal']}  ·  {title}")
-        self.signal_interface.setText(f"接口  {result['interface']}")
-        self.signal_packet.setText(f"报文  {result['packet']}")
-        self.signal_status.setText(result["detail"])
+        self._refresh_signal_panel()
 
     def _send(self):
         if self._docking():
@@ -501,6 +558,7 @@ class ManualPage(W.QWidget):
 
     def refresh(self):
         runner = self.session.runner
+        self._refresh_signal_panel()
         if self._docking():
             mode = self._selected()
             mapped = None
@@ -511,7 +569,7 @@ class ManualPage(W.QWidget):
                     mapped = None
             self.send.setEnabled(mapped is not None and not runner.emergency_latched)
             self.hint.setText("点击发送后生成对接信号。没有运动反馈时，不把工况标成已运行。")
-            self._show_signal(self.session.last_signal)
+            self._refresh_signal_panel()
             return
         if not getattr(self.session.transport, "provides_motion_feedback", False):
             self.send.setEnabled(False)
@@ -613,10 +671,13 @@ class TestsPage(W.QWidget):
         root = W.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
-        root.addLayout(heading("测试管理", "步骤只使用已定的 UDP 信号：直立、待机和八种行走。运行时按步骤发出这些信号。"))
+        root.addLayout(heading("测试管理", "步骤使用宇树 SportClient 信号：StandUp、BalanceStand 和 Move。运行时按步骤发出这些信号。"))
 
         library, layout = card()
-        self.cases = tuple(case for case in PRESETS if all(not interface_step_error(step) for step in case.steps))
+        self.cases = tuple(
+            case for case in PRESETS
+            if all(not interface_step_error(step) and signal_for_step(step, True) for step in case.steps)
+        )
         self.presets = combo({i: case.name for i, case in enumerate(self.cases)})
         self.presets.setAccessibleName("预设工况")
         self.load_preset = action("载入预设", self._open_preset)

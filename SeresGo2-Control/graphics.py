@@ -390,7 +390,7 @@ def chart_surface(widget, draw):
     draw.setRenderHint(G.QPainter.Antialiasing)
     draw.setPen(G.QColor(p["line"]))
     draw.setBrush(G.QColor(p["panel"]))
-    draw.drawRoundedRect(C.QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9 * scale, 9 * scale)
+    draw.drawRoundedRect(C.QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 14 * scale, 14 * scale)
     draw.setBrush(C.Qt.NoBrush)
     font = G.QFont("Microsoft YaHei UI")
     font.setPixelSize(round(14 * scale))
@@ -534,9 +534,22 @@ class BarChart(W.QWidget):
         readings = [(name, v if v is not None and math.isfinite(v) else None) for name, v in self.bars]
         values = [v for _, v in readings if v is not None]
         limit = max([abs(v) for v in values] + [1])
-        slot = (self.width() - 16 * scale) / max(1, len(readings))
+        # Report actual configured channels with finite readings, never inferred values.
+        ring = C.QRectF(16 * scale, 36 * scale, 47 * scale, 47 * scale)
+        draw.setPen(G.QPen(G.QColor(p["grid"]), 4 * scale, C.Qt.SolidLine, C.Qt.RoundCap))
+        draw.drawArc(ring, 0, 360 * 16)
+        if values and readings:
+            draw.setPen(G.QPen(G.QColor(p["green"]), 4 * scale, C.Qt.SolidLine, C.Qt.RoundCap))
+            draw.drawArc(ring, 90 * 16, -round(360 * 16 * len(values) / len(readings)))
+        draw.setPen(G.QColor(p["ink"]))
+        draw.drawText(ring, C.Qt.AlignCenter, f"{len(values)}/{len(readings)}")
+        draw.setPen(G.QColor(p["muted"]))
+        label = display("有效通道", getattr(self.window(), "_ui_language", "zh"))
+        draw.drawText(C.QRectF(4 * scale, 85 * scale, 71 * scale, 19 * scale), C.Qt.AlignCenter, label)
+        channel_start = 80 * scale
+        slot = (self.width() - channel_start - 8 * scale) / max(1, len(readings))
         for index, (name, value) in enumerate(readings):
-            x = 8 * scale + index * slot
+            x = channel_start + index * slot
             draw.setPen(G.QColor(p["muted"]))
             draw.drawText(C.QRectF(x, 37 * scale, slot, 20 * scale), C.Qt.AlignCenter, name)
             draw.setPen(G.QColor(p["ink"]))

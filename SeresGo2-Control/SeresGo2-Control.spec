@@ -31,7 +31,7 @@ exe = EXE(
     analysis.binaries,
     analysis.datas,
     [],
-    name="SeresGo2-Control",
+    name="SeresGo2-Control-ui0.6",
     icon=str(app / "assets" / "seres-logo.png"),
     console=False,
     upx=False,

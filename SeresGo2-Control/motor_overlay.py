@@ -64,9 +64,10 @@ class MotorOverlay(W.QFrame):
     def set_colors(self, colors):
         self.setStyleSheet(
             f"QFrame#motorOverlay {{background:{colors['panel']}; border:1px solid {colors['line']};"
-            "border-radius:6px;}"
+            "border-radius:10px;}"
             f"QFrame#motorOverlay QLabel {{color:{colors['ink']};}}"
         )
+        self.refresh()
 
     def refresh(self):
         state = self.view.state
@@ -79,6 +80,10 @@ class MotorOverlay(W.QFrame):
         self.readings.setText(f"电机温度   {temperature}\n电机扭矩   {torque}\n电机电流   {current}")
         self.status.setText(status or sample.source)
         self.status.setToolTip(self.joint if sample is None else f"{self.joint}\n{sample.source}")
+        self.readings.setMinimumHeight(self.readings.fontMetrics().lineSpacing() * 3 + 4)
+        self.layout().invalidate()
+        self.layout().activate()
+        self.setFixedHeight(self.layout().sizeHint().height())
         self.adjustSize()
         self.reposition()
 

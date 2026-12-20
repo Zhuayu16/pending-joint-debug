@@ -1,64 +1,68 @@
-"""Panel-click control signals sent over UDP.
+"""Panel control signals.
 
-The control path is UDP. Thermal measurements stay on UDP 8080 and are receive-only.
-Command datagrams go to the dog address and command port, default 8091.
+Receive measurements follow the official SERES repository: UDP 8080 and
+signals_config.json. The official repository does not define motion commands,
+so command names and Move parameters follow Unitree Go2/Go2W SportClient.
 """
 
 from motion_control import Step
 
-PROTOCOL = "SERES-CTRL"
+PROTOCOL = "UNITREE-SPORT"
 COMMAND_PORT = 8091
 THERMAL_PORT = 8080
 
-WALK_SIGNALS = {
-    "straight": "CMD_FORWARD",
-    "fast": "CMD_FAST",
-    "reverse": "CMD_BACK",
-    "left": "CMD_STRAFE_LEFT",
-    "right": "CMD_STRAFE_RIGHT",
-    "yaw_left": "CMD_YAW_LEFT",
-    "yaw_right": "CMD_YAW_RIGHT",
-    "in_place": "CMD_STEP",
-}
-MODE_SIGNALS = {
-    "stand": "CMD_STAND",
-    "idle": "CMD_IDLE",
+WALK_LABELS = {
+    "straight": "前进",
+    "fast": "快走",
+    "reverse": "后退",
+    "left": "左移",
+    "right": "右移",
+    "yaw_left": "原地左转",
+    "yaw_right": "原地右转",
 }
 SIGNAL_NAMES = {
-    "CMD_STAND": "直立",
-    "CMD_IDLE": "待机",
-    "CMD_FORWARD": "前进",
-    "CMD_FAST": "快走",
-    "CMD_BACK": "后退",
-    "CMD_STRAFE_LEFT": "左移",
-    "CMD_STRAFE_RIGHT": "右移",
-    "CMD_YAW_LEFT": "原地左转",
-    "CMD_YAW_RIGHT": "原地右转",
-    "CMD_STEP": "原地踏步",
-    "CMD_STOP": "停止",
-    "CMD_ESTOP": "急停",
+    "StandUp": "直立",
+    "BalanceStand": "待机",
+    "Move": "速度控制",
+    "StopMove": "停止",
+    "Damp": "急停",
 }
 
 
 def signal_for_step(step: Step, limited: bool):
-    """Return (signal name, fields) for one panel action. None means this click has no docking signal."""
-    duration = str(step.duration if limited else 0)
-    if step.mode in MODE_SIGNALS:
-        return MODE_SIGNALS[step.mode], (duration,)
-    if step.mode == "walk" and step.gait in WALK_SIGNALS:
-        speed = f"{step.speed:.2f}"
-        if step.gait == "in_place":
-            return WALK_SIGNALS[step.gait], (duration,)
-        return WALK_SIGNALS[step.gait], (speed, duration)
-    return None
+    """Return (Unitree API name, fields). None means this click has no mapped command."""
+    del limited
+    if step.mode == "stand":
+        return "StandUp", ()
+    if step.mode == "idle":
+        return "BalanceStand", ()
+    if step.mode != "walk" or step.gait not in WALK_LABELS:
+        return None
+    speed = float(step.speed)
+    vx = vy = vyaw = 0.0
+    if step.gait in ("straight", "fast"):
+        vx = speed
+    elif step.gait == "reverse":
+        vx = -speed
+    elif step.gait == "left":
+        vy = speed
+    elif step.gait == "right":
+        vy = -speed
+    elif step.gait == "yaw_left":
+        vyaw = speed
+    elif step.gait == "yaw_right":
+        vyaw = -speed
+    return "Move", (f"{vx:.2f}", f"{vy:.2f}", f"{vyaw:.2f}")
 
 
-def packet(seq: int, signal: str, fields=()):
-    if type(seq) is not int or not 1 <= seq <= 0xFFFFFFFF:
-        raise ValueError("指令序号无效")
+def packet(signal: str, fields=()):
     if signal not in SIGNAL_NAMES:
         raise ValueError("未知控制信号")
-    return ",".join(("SERES", "C", str(seq), signal, *fields))
+    if signal == "Move" and len(fields) != 3:
+        raise ValueError("Move 需要 vx、vy、vyaw")
+    if signal != "Move" and fields:
+        raise ValueError("该指令没有参数")
+    return ",".join((signal, *fields))
 
 
 def interface_text(host: str, port: int) -> str:
