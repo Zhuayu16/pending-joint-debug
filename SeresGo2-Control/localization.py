@@ -249,6 +249,10 @@ UT3200 · 串口温度采集|UT3200 Serial Temperature
 机器狗地址|Robot Address
 例如 192.168.1.50|e.g. 192.168.1.50
 指令端口|Command Port
+反馈端口|Feedback Port
+对方地址|Peer Address
+本机反馈|Local Feedback
+地址可留空，本机仍在反馈端口收 SD1。发送和接收不是同一个端口：指令发往对方地址的指令端口（默认 8091），姿态从本机反馈端口收（默认 8090）。8080 留给热管理。|Leave the address empty to keep listening. Send and receive use different ports: commands go to the peer command port (8091 by default) and pose arrives on the local feedback port (8090 by default). Port 8080 stays with thermal monitoring.
 监听端口|Listen Port
 连接自研机器狗|Connect SERES Dog
 重新连接|Reconnect
@@ -358,9 +362,12 @@ SD1 在线|SD1 online
 髋关节|Hip
 大腿关节|Thigh
 膝关节|Knee
+轮毂电机|Wheel
+轮式|Wheel Mode
+足式辅助|Limb Assist
 """.strip("\n").splitlines())
 
-MODE_EN = ("Stand", "Walk", "Standby", "Jump Demo", "Crouch", "Sit", "Balance Stand", "Recovery Stand", "Damping")
+MODE_EN = ("Stand", "Walk", "Standby", "Wheel Mode", "Limb Assist", "Jump Demo", "Crouch", "Sit", "Balance Stand", "Recovery Stand", "Damping")
 LABELS.update(zip(tuple(MODES.values())[:len(MODE_EN)], MODE_EN))
 LABELS.update({name: api for name, api in GO2_ACTIONS.values()})
 LABELS["爬楼"] = "Stair Climb"

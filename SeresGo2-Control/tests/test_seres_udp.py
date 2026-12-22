@@ -8,7 +8,7 @@ from threading import Event, Thread
 from math import degrees
 
 from motion_control import Runner, Step
-from seres_udp import SeresUdpTransport, command_line, interface_fields
+from seres_udp import Sd1Receiver, SeresUdpTransport, command_line, interface_fields
 
 
 class FakeDog:
@@ -157,3 +157,47 @@ class SeresUdpTests(unittest.TestCase):
         self.wait(lambda: self.transport.poll(time.monotonic()))
         self.assertTrue(self.transport.shutdown(1))
         self.assertTrue(self.transport.closed)
+
+
+class Sd1ReceiverTests(unittest.TestCase):
+    def test_joint_feedback_available_without_attitude_frame(self):
+        receiver = Sd1Receiver(listen_port=0, listen_host="127.0.0.1")
+        self.addCleanup(receiver.close)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"SD1,J,1,1000,RR_foot_joint,1.2,36.5,0.4,0.1,-0.2",
+                          ("127.0.0.1", receiver.bound_port))
+        deadline = time.monotonic() + 1
+        while not receiver.motor_snapshot() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIsNone(receiver.poll(time.monotonic()))
+        self.assertEqual(receiver.motor_snapshot()[0].joint, "RR_foot_joint")
+
+    def test_listen_only_receiver_updates_pose_and_joint(self):
+        receiver = Sd1Receiver(listen_port=0, listen_host="127.0.0.1")
+        self.addCleanup(receiver.close)
+        self.assertTrue(receiver.bound_port)
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sender.close)
+        sender.sendto(
+            b"SD1,T,1,1000,cruise,executing,0.30,0.00,0.00,0.10,0.20,0.30,0",
+            ("127.0.0.1", receiver.bound_port),
+        )
+        sender.sendto(
+            b"SD1,J,2,1000,fl_hip,,,,0.40,-0.10",
+            ("127.0.0.1", receiver.bound_port),
+        )
+        deadline = time.monotonic() + 1.0
+        state = None
+        while time.monotonic() < deadline:
+            sampled = receiver.poll(time.monotonic())
+            if sampled is not None and any(motor.joint == "FL_hip_joint" for motor in sampled.motors):
+                state = sampled
+                break
+            time.sleep(0.02)
+        self.assertIsNotNone(state)
+        self.assertAlmostEqual(state.attitude[0], degrees(0.10), places=1)
+        self.assertEqual(state.motors[0].angle, 0.40)
+
+    def test_feedback_port_rejects_thermal_port(self):
+        with self.assertRaises(ValueError):
+            Sd1Receiver(listen_port=8080)

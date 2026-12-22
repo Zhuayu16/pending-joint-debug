@@ -54,6 +54,8 @@ MODES = {
     "stand": "直立",
     "walk": "行走",
     "idle": "待机",
+    "wheel": "轮式",
+    "limb": "足式辅助",
     "jump": "跳跃步态",
     "crouch": "趴下",
     "sit": "坐下",
@@ -63,7 +65,7 @@ MODES = {
     **{mode: name for mode, (name, _) in GO2_ACTIONS.items()},
     "stairs": "爬楼",
 }
-STATIONARY_MODES = frozenset(("stand", "idle", "crouch", "sit", "balance", "recover", "damp"))
+STATIONARY_MODES = frozenset(("stand", "idle", "crouch", "sit", "balance", "recover", "damp", "wheel", "limb"))
 GAITS = {
     "straight": "慢走", "fast": "快走", "turn": "转弯", "in_place": "原地踏步",
     "reverse": "后退", "left": "左移", "right": "右移",
@@ -240,7 +242,7 @@ class ScenarioStore:
 MOTOR_NAMES = {
     f"{leg}_{joint}_joint": f"{leg_name} · {joint_name}"
     for leg, leg_name in (("FL", "左前腿"), ("FR", "右前腿"), ("RL", "左后腿"), ("RR", "右后腿"))
-    for joint, joint_name in (("hip", "髋关节"), ("thigh", "大腿关节"), ("calf", "膝关节"))
+    for joint, joint_name in (("hip", "髋关节"), ("thigh", "大腿关节"), ("calf", "膝关节"), ("foot", "轮毂电机"))
 }
 
 

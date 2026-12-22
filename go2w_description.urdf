@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<robot name="go2_description">
+<robot name="go2w_description">
   <link name="base">
     <inertial>
       <origin xyz="0.021112 0 -0.005366" rpy="0 0 0" />
@@ -9,7 +9,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/base.dae" />
+        <mesh filename="package://go2w_description/dae/base.dae" />
       </geometry>
       <material name="深色橡胶_001-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="白色logo_001-effect"><color rgba="1 1 1 1" /></material><material name="黑色贴纸_007-effect"><color rgba="0.009018 0.009018 0.009018 1" /></material><material name="黑色金属_007-effect"><color rgba="0.01341 0.01341 0.01341 1" /></material><material name="黑色塑料_003-effect"><color rgba="0.023455 0.023455 0.023455 1" /></material></visual>
     <collision>
@@ -28,7 +28,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <cylinder radius="0.05" length="0.09" />
+        <cylinder radius="0.06" length="0.09" />
       </geometry>
     </collision>
   </link>
@@ -47,7 +47,7 @@
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <sphere radius="0.047" />
+        <sphere radius="0.06" />
       </geometry>
     </collision>
   </link>
@@ -66,7 +66,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/hip.dae" />
+        <mesh filename="package://go2w_description/dae/hip.dae" />
       </geometry>
       <material name="深色橡胶_001-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
@@ -83,18 +83,6 @@
     <axis xyz="1 0 0" />
     <limit lower="-1.0472" upper="1.0472" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="FL_hip_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000111842" ixy="0.0" ixz="0.0" iyy="0.000059647" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="FL_hip_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0.11215 0.04675 0" />
-    <parent link="base" />
-    <child link="FL_hip_rotor" />
-  </joint>
   <link name="FL_thigh">
     <inertial>
       <origin xyz="-0.00374 -0.0223 -0.0327" rpy="0 0 0" />
@@ -104,13 +92,13 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/thigh.dae" />
+        <mesh filename="package://go2w_description/dae/thigh.dae" />
       </geometry>
       <material name="深色橡胶_003-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material_009-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
       <origin rpy="0 1.5707963267948966 0" xyz="0 0 -0.1065" />
       <geometry>
-        <box size="0.213 0.0245 0.034" />
+        <box size="0.11 0.0245 0.034" />
       </geometry>
     </collision>
   </link>
@@ -119,19 +107,7 @@
     <parent link="FL_hip" />
     <child link="FL_thigh" />
     <axis xyz="0 1 0" />
-    <limit lower="-1.5708" upper="3.4907" effort="23.7" velocity="30.1" />
-  </joint>
-  <link name="FL_thigh_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="FL_thigh_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 -0.00015 0" />
-    <parent link="FL_hip" />
-    <child link="FL_thigh_rotor" />
+    <limit lower="-1.5707963267948966" upper="3.4907" effort="23.7" velocity="30.1" />
   </joint>
   <link name="FL_calf">
     <inertial>
@@ -142,9 +118,12 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/calf.dae" />
+        <mesh filename="package://go2w_description/dae/calf.stl" />
       </geometry>
-      <material name="黑色足端_005-effect"><color rgba="0 0 0 1" /></material><material name="深色橡胶_005-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
       <origin rpy="0 -0.21 0" xyz="0.008 0 -0.06" />
       <geometry>
@@ -157,7 +136,7 @@
     <parent link="FL_thigh" />
     <child link="FL_calf" />
     <axis xyz="0 1 0" />
-    <limit lower="-2.7227" upper="-0.83776" effort="45.43" velocity="15.70" />
+    <limit lower="-2.7227" upper="-0.83776" effort="35.55" velocity="20.07" />
   </joint>
   <link name="FL_calflower">
     <collision>
@@ -187,43 +166,59 @@
     <child link="FL_calflower1" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="FL_calf_rotor">
+
+  <link name="FL_foot_motor">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
+      <origin xyz="0 0.0 0" rpy="0 0 0" />
+      <mass value="0.646" />
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.0016" iyz="0" izz="0.001" />
     </inertial>
+    <collision>
+      <origin rpy="1.5707963267948966 0 0" xyz="0 0 0" />
+      <geometry>
+        <cylinder length="0.05" radius="0.05" />
+      </geometry>
+    </collision>
   </link>
-  <joint name="FL_calf_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 -0.03235 0" />
-    <parent link="FL_thigh" />
-    <child link="FL_calf_rotor" />
+
+  <joint name="FL_foot_motor_joint" type="fixed">
+    <origin xyz="-0.00 0.01 -0.2264" rpy="0 0.0 0" />
+    <parent link="FL_calf" />
+    <child link="FL_foot_motor" />
+    <axis xyz="0 0 0" />
   </joint>
+
   <link name="FL_foot">
     <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.04" />
-      <inertia ixx="9.6e-06" ixy="0" ixz="0" iyy="9.6e-06" iyz="0" izz="9.6e-06" />
+      <origin xyz="0 0.06 0" rpy="0 0 0" />
+      <mass value="0.520" />
+      <inertia ixx="0.0007" ixy="0" ixz="0" iyy="0.0012" iyz="0" izz="0.0007" />
     </inertial>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/foot.dae" />
+        <mesh filename="package://go2w_description/dae/left_wheel.dae" />
       </geometry>
-      <material name="黑色足端_007-effect"><color rgba="0 0 0 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.002 0 0" />
+      <origin rpy="0 0 0" xyz="0 0.0 0" />
       <geometry>
-        <sphere radius="0.022" />
+        <mesh filename="package://go2w_description/dae/left_wheel.dae" />
       </geometry>
     </collision>
   </link>
-  <joint name="FL_foot_joint" type="fixed" dont_collapse="true">
-    <origin xyz="0 0 -0.213" rpy="0 0 0" />
+  <joint name="FL_foot_joint" type="continuous">
+    <origin xyz="0 0 -0.2264" rpy="0 0 0" />
     <parent link="FL_calf" />
     <child link="FL_foot" />
-    <axis xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+      
+      <limit effort="23.7" velocity="30.1" />
   </joint>
+  
   <link name="FR_hip">
     <inertial>
       <origin xyz="-0.0054 -0.00194 -0.000105" rpy="0 0 0" />
@@ -233,7 +228,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="3.1415 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/hip.dae" />
+        <mesh filename="package://go2w_description/dae/hip.dae" />
       </geometry>
       <material name="深色橡胶_001-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
@@ -250,18 +245,6 @@
     <axis xyz="1 0 0" />
     <limit lower="-1.0472" upper="1.0472" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="FR_hip_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000111842" ixy="0.0" ixz="0.0" iyy="0.000059647" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="FR_hip_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0.11215 -0.04675 0" />
-    <parent link="base" />
-    <child link="FR_hip_rotor" />
-  </joint>
   <link name="FR_thigh">
     <inertial>
       <origin xyz="-0.00374 0.0223 -0.0327" rpy="0 0 0" />
@@ -271,13 +254,13 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/thigh_mirror.dae" />
+        <mesh filename="package://go2w_description/dae/thigh_mirror.dae" />
       </geometry>
       <material name="深色橡胶_012-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material_011-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
       <origin rpy="0 1.5707963267948966 0" xyz="0 0 -0.1065" />
       <geometry>
-        <box size="0.213 0.0245 0.034" />
+        <box size="0.11 0.0245 0.034" />
       </geometry>
     </collision>
   </link>
@@ -286,19 +269,7 @@
     <parent link="FR_hip" />
     <child link="FR_thigh" />
     <axis xyz="0 1 0" />
-    <limit lower="-1.5708" upper="3.4907" effort="23.7" velocity="30.1" />
-  </joint>
-  <link name="FR_thigh_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="FR_thigh_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 0.00015 0" />
-    <parent link="FR_hip" />
-    <child link="FR_thigh_rotor" />
+    <limit lower="-1.5707963267948966" upper="3.4907" effort="23.7" velocity="30.1" />
   </joint>
   <link name="FR_calf">
     <inertial>
@@ -309,9 +280,12 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/calf_mirror.dae" />
+        <mesh filename="package://go2w_description/dae/calf_mirror.stl" />
       </geometry>
-      <material name="黑色足端_006-effect"><color rgba="0 0 0 1" /></material><material name="深色橡胶_007-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
       <origin rpy="0 -0.2 0" xyz="0.01 0 -0.06" />
       <geometry>
@@ -324,7 +298,7 @@
     <parent link="FR_thigh" />
     <child link="FR_calf" />
     <axis xyz="0 1 0" />
-    <limit lower="-2.7227" upper="-0.83776" effort="45.43" velocity="15.70" />
+    <limit lower="-2.7227" upper="-0.83776" effort="35.55" velocity="20.07" />
   </joint>
   <link name="FR_calflower">
     <collision>
@@ -354,43 +328,59 @@
     <child link="FR_calflower1" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="FR_calf_rotor">
+
+  <link name="FR_foot_motor">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
+      <origin xyz="0 0.0 0" rpy="0 0 0" />
+      <mass value="0.646" />
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.0016" iyz="0" izz="0.001" />
     </inertial>
+    <collision>
+      <origin rpy="1.5707963267948966 0 0" xyz="0 0 0" />
+      <geometry>
+        <cylinder length="0.05" radius="0.05" />
+      </geometry>
+    </collision>
   </link>
-  <joint name="FR_calf_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 0.03235 0" />
-    <parent link="FR_thigh" />
-    <child link="FR_calf_rotor" />
+
+  <joint name="FR_foot_motor_joint" type="fixed">
+    <origin xyz="0.0 -0.01 -0.2264" rpy="0 0.0 0" />
+    <parent link="FR_calf" />
+    <child link="FR_foot_motor" />
+    <axis xyz="0 0 0" />
   </joint>
+
   <link name="FR_foot">
     <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.04" />
-      <inertia ixx="9.6e-06" ixy="0" ixz="0" iyy="9.6e-06" iyz="0" izz="9.6e-06" />
+      <origin xyz="0 -0.06 0" rpy="0 0 0" />
+      <mass value="0.520" />
+      <inertia ixx="0.0007" ixy="0" ixz="0" iyy="0.0012" iyz="0" izz="0.0007" />
     </inertial>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/foot.dae" />
+        <mesh filename="package://go2w_description/dae/right_wheel.dae" />
       </geometry>
-      <material name="黑色足端_007-effect"><color rgba="0 0 0 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.002 0 0" />
+      <origin rpy="0 0 0" xyz="0 -0.0 0" />
       <geometry>
-        <sphere radius="0.022" />
+        <mesh filename="package://go2w_description/dae/right_wheel.dae" />
+        
       </geometry>
     </collision>
   </link>
-  <joint name="FR_foot_joint" type="fixed" dont_collapse="true">
-    <origin xyz="0 0 -0.213" rpy="0 0 0" />
+  <joint name="FR_foot_joint" type="continuous">
+    <origin xyz="0 0 -0.2264" rpy="0 0 0" />
     <parent link="FR_calf" />
     <child link="FR_foot" />
-    <axis xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+      <limit effort="23.7" velocity="30.1" />
   </joint>
+
   <link name="RL_hip">
     <inertial>
       <origin xyz="0.0054 0.00194 -0.000105" rpy="0 0 0" />
@@ -400,7 +390,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 3.1415 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/hip.dae" />
+        <mesh filename="package://go2w_description/dae/hip.dae" />
       </geometry>
       <material name="深色橡胶_001-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
@@ -417,18 +407,6 @@
     <axis xyz="1 0 0" />
     <limit lower="-1.0472" upper="1.0472" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="RL_hip_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000111842" ixy="0.0" ixz="0.0" iyy="0.000059647" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RL_hip_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="-0.11215 0.04675 0" />
-    <parent link="base" />
-    <child link="RL_hip_rotor" />
-  </joint>
   <link name="RL_thigh">
     <inertial>
       <origin xyz="-0.00374 -0.0223 -0.0327" rpy="0 0 0" />
@@ -438,13 +416,13 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/thigh.dae" />
+        <mesh filename="package://go2w_description/dae/thigh.dae" />
       </geometry>
       <material name="深色橡胶_003-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material_009-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
       <origin rpy="0 1.5707963267948966 0" xyz="0 0 -0.1065" />
       <geometry>
-        <box size="0.213 0.0245 0.034" />
+        <box size="0.11 0.0245 0.034" />
       </geometry>
     </collision>
   </link>
@@ -455,18 +433,6 @@
     <axis xyz="0 1 0" />
     <limit lower="-0.5236" upper="4.5379" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="RL_thigh_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RL_thigh_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 -0.00015 0" />
-    <parent link="RL_hip" />
-    <child link="RL_thigh_rotor" />
-  </joint>
   <link name="RL_calf">
     <inertial>
       <origin xyz="0.00548 -0.000975 -0.115" rpy="0 0 0" />
@@ -476,9 +442,12 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/calf.dae" />
+        <mesh filename="package://go2w_description/dae/calf.stl" />
       </geometry>
-      <material name="黑色足端_005-effect"><color rgba="0 0 0 1" /></material><material name="深色橡胶_005-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
       <origin rpy="0 -0.2 0" xyz="0.01 0 -0.06" />
       <geometry>
@@ -491,7 +460,7 @@
     <parent link="RL_thigh" />
     <child link="RL_calf" />
     <axis xyz="0 1 0" />
-    <limit lower="-2.7227" upper="-0.83776" effort="45.43" velocity="15.70" />
+    <limit lower="-2.7227" upper="-0.83776" effort="35.55" velocity="20.07" />
   </joint>
   <link name="RL_calflower">
     <collision>
@@ -521,43 +490,60 @@
     <child link="RL_calflower1" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="RL_calf_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RL_calf_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 -0.03235 0" />
-    <parent link="RL_thigh" />
-    <child link="RL_calf_rotor" />
-  </joint>
+
+  <link name="RL_foot_motor">
+  <inertial>
+    <origin xyz="0 0.0 0" rpy="0 0 0" />
+    <mass value="0.646" />
+    <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.0016" iyz="0" izz="0.001" />
+  </inertial>
+  <collision>
+    <origin rpy="1.5707963267948966 0 0" xyz="0 0 0" />
+    <geometry>
+      <cylinder length="0.05" radius="0.05" />
+    </geometry>
+  </collision>
+</link>
+
+<joint name="RL_foot_motor_joint" type="fixed">
+  <origin xyz="0.00 0.01 -0.2264" rpy="0 0.0 0" />
+  <parent link="RL_calf" />
+  <child link="RL_foot_motor" />
+  <axis xyz="0 0 0" />
+</joint>
+
+
   <link name="RL_foot">
     <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.04" />
-      <inertia ixx="9.6e-06" ixy="0" ixz="0" iyy="9.6e-06" iyz="0" izz="9.6e-06" />
+      <origin xyz="0 0.06 0" rpy="0 0 0" />
+      <mass value="0.520" />
+      <inertia ixx="0.0007" ixy="0" ixz="0" iyy="0.0012" iyz="0" izz="0.0007" />
     </inertial>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/foot.dae" />
+        <mesh filename="package://go2w_description/dae/left_wheel.dae" />
       </geometry>
-      <material name="黑色足端_007-effect"><color rgba="0 0 0 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.002 0 0" />
+      <origin rpy="0 0 0" xyz="0 0.0 0" />
       <geometry>
-        <sphere radius="0.022" />
+        <mesh filename="package://go2w_description/dae/left_wheel.dae" />
+        
       </geometry>
     </collision>
   </link>
-  <joint name="RL_foot_joint" type="fixed" dont_collapse="true">
-    <origin xyz="0 0 -0.213" rpy="0 0 0" />
+  <joint name="RL_foot_joint" type="continuous">
+    <origin xyz="0.0 0 -0.2264" rpy="0 0 0" />
     <parent link="RL_calf" />
     <child link="RL_foot" />
-    <axis xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+      <limit effort="23.7" velocity="30.1" />
   </joint>
+
   <link name="RR_hip">
     <inertial>
       <origin xyz="0.0054 -0.00194 -0.000105" rpy="0 0 0" />
@@ -567,7 +553,7 @@
     <visual>
       <origin xyz="0 0 0" rpy="3.1415 3.1415 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/hip.dae" />
+        <mesh filename="package://go2w_description/dae/hip.dae" />
       </geometry>
       <material name="深色橡胶_001-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
@@ -584,18 +570,6 @@
     <axis xyz="1 0 0" />
     <limit lower="-1.0472" upper="1.0472" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="RR_hip_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000111842" ixy="0.0" ixz="0.0" iyy="0.000059647" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RR_hip_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="-0.11215 -0.04675 0" />
-    <parent link="base" />
-    <child link="RR_hip_rotor" />
-  </joint>
   <link name="RR_thigh">
     <inertial>
       <origin xyz="-0.00374 0.0223 -0.0327" rpy="0 0 0" />
@@ -605,13 +579,13 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/thigh_mirror.dae" />
+        <mesh filename="package://go2w_description/dae/thigh_mirror.dae" />
       </geometry>
       <material name="深色橡胶_012-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material><material name="Material_011-effect"><color rgba="0.9 0.95 0.95 1" /></material></visual>
     <collision>
       <origin rpy="0 1.5707963267948966 0" xyz="0 0 -0.1065" />
       <geometry>
-        <box size="0.213 0.0245 0.034" />
+        <box size="0.11 0.0245 0.034" />
       </geometry>
     </collision>
   </link>
@@ -622,18 +596,6 @@
     <axis xyz="0 1 0" />
     <limit lower="-0.5236" upper="4.5379" effort="23.7" velocity="30.1" />
   </joint>
-  <link name="RR_thigh_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RR_thigh_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 0.00015 0" />
-    <parent link="RR_hip" />
-    <child link="RR_thigh_rotor" />
-  </joint>
   <link name="RR_calf">
     <inertial>
       <origin xyz="0.00548 0.000975 -0.115" rpy="0 0 0" />
@@ -643,9 +605,12 @@
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/calf_mirror.dae" />
+        <mesh filename="package://go2w_description/dae/calf_mirror.stl" />
       </geometry>
-      <material name="黑色足端_006-effect"><color rgba="0 0 0 1" /></material><material name="深色橡胶_007-effect"><color rgba="0.6717055 0.6924257 0.7742702 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
       <origin rpy="0 -0.2 0" xyz="0.01 0 -0.06" />
       <geometry>
@@ -658,7 +623,7 @@
     <parent link="RR_thigh" />
     <child link="RR_calf" />
     <axis xyz="0 1 0" />
-    <limit lower="-2.7227" upper="-0.83776" effort="45.43" velocity="15.70" />
+    <limit lower="-2.7227" upper="-0.83776" effort="35.55" velocity="20.07" />
   </joint>
   <link name="RR_calflower">
     <collision>
@@ -688,42 +653,57 @@
     <child link="RR_calflower1" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="RR_calf_rotor">
-    <inertial>
-      <origin rpy="0 0 0" xyz="0.0 0.0 0.0" />
-      <mass value="0.089" />
-      <inertia ixx="0.000059647" ixy="0.0" ixz="0.0" iyy="0.000111842" iyz="0.0" izz="0.000059647" />
-    </inertial>
-  </link>
-  <joint name="RR_calf_rotor_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 0.03235 0" />
-    <parent link="RR_thigh" />
-    <child link="RR_calf_rotor" />
-  </joint>
+
+  <link name="RR_foot_motor">
+  <inertial>
+    <origin xyz="0 0.0 0" rpy="0 0 0" />
+    <mass value="0.646" />
+    <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.0016" iyz="0" izz="0.001" />
+  </inertial>
+  <collision>
+    <origin rpy="1.5707963267948966 0 0" xyz="0 0 0" />
+    <geometry>
+      <cylinder length="0.05" radius="0.05" />
+    </geometry>
+  </collision>
+</link>
+
+<joint name="RR_foot_motor_joint" type="fixed">
+  <origin xyz="0.00 -0.01 -0.2264" rpy="0 0.0 0" />
+  <parent link="RR_calf" />
+  <child link="RR_foot_motor" />
+  <axis xyz="0 0 0" />
+</joint>
+
   <link name="RR_foot">
     <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="0.04" />
-      <inertia ixx="9.6e-06" ixy="0" ixz="0" iyy="9.6e-06" iyz="0" izz="9.6e-06" />
+      <origin xyz="0 -0.06 0" rpy="0 0 0" />
+      <mass value="0.520" />
+      <inertia ixx="0.0007" ixy="0" ixz="0" iyy="0.0012" iyz="0" izz="0.0007" />
     </inertial>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://go2_description/dae/foot.dae" />
+        <mesh filename="package://go2w_description/dae/right_wheel.dae" />
       </geometry>
-      <material name="黑色足端_007-effect"><color rgba="0 0 0 1" /></material></visual>
+      <material name="">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.002 0 0" />
+      <origin rpy="0 0 0" xyz="0 -0.0 0" />
       <geometry>
-        <sphere radius="0.022" />
+        <mesh filename="package://go2w_description/dae/right_wheel.dae" />
+        
       </geometry>
     </collision>
   </link>
-  <joint name="RR_foot_joint" type="fixed" dont_collapse="true">
-    <origin xyz="0 0 -0.213" rpy="0 0 0" />
+  <joint name="RR_foot_joint" type="continuous">
+    <origin xyz="-0.0 0 -0.2264" rpy="0 0 0" />
     <parent link="RR_calf" />
     <child link="RR_foot" />
-    <axis xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+      <limit effort="23.7" velocity="30.1" />
   </joint>
   <link name="imu">
     <inertial>
@@ -751,11 +731,4 @@
     <child link="radar" />
     <axis xyz="0 0 0" />
   </joint>
-  <joint name="front_camera_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0.32715 -0.00003 0.04297" />
-      <parent link="base" />
-      <child link="front_camera" />
-  </joint>
-  <link name="front_camera">
-  </link>
 </robot>

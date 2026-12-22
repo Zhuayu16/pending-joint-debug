@@ -1,4 +1,4 @@
-"""URDF transforms and kinematic gait previews for the simulated Go2."""
+"""URDF transforms and kinematic previews for the Unitree Go2-W."""
 
 import math
 import sys
@@ -9,11 +9,14 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from motion_control import NO_TRANSLATION
+from motion_control import NO_TRANSLATION, Runner
 
 APP_DIR = Path(__file__).resolve().parent
-URDF_PATH = (APP_DIR if getattr(sys, "frozen", False) else APP_DIR.parent) / "go2_description.urdf"
-MESH_PATH = APP_DIR / "assets" / "go2" / "meshes.npz"
+ROBOT_MODEL = "Unitree Go2-W"
+URDF_PATH = (APP_DIR if getattr(sys, "frozen", False) else APP_DIR.parent) / "go2w_description.urdf"
+MESH_PATH = APP_DIR / "assets" / "go2w" / "meshes.npz"
+MESH_PREFIX = "package://go2w_description/dae/"
+WHEEL_RADIUS = 0.086
 LEGS = ("FL", "FR", "RL", "RR")
 
 
@@ -88,19 +91,19 @@ class Go2Model:
         cadence = {"fast": 2.45, "turn": 1.65, "in_place": 1.8, "static_walk": 1.1,
                    "trot": 2.7, "economic": 1.25}.get(gait, 1.45)
         cadence += min(max(speed, 0), 2) * 0.35
-        height = {"idle": 0.165, "crouch": 0.125, "balance": 0.29, "damp": 0.125}.get(mode, 0.30)
+        height = {"idle": 0.265, "crouch": 0.18, "balance": 0.35, "damp": 0.18, "wheel": 0.32, "limb": 0.35}.get(mode, 0.365)
         if mode == "jump":
-            height = 0.225 + min(lift, 0.15) * 0.6
+            height = 0.30 + min(lift, 0.15) * 0.35
         angles = {}
         for leg, (upper, lower) in self.leg_lengths.items():
-            leg_height = (0.29 if leg.startswith("F") else 0.17) if mode == "sit" else height
+            leg_height = (0.20 if leg.startswith("F") else 0.12) if mode == "sit" else height
             x, z, hip = 0.0, -leg_height, 0.0
             if mode == "walk":
                 offset = 0 if leg in ("FL", "RR") else 0.5
                 if gait == "static_walk":
                     offset = LEGS.index(leg) / 4
                 phase = (time * cadence + offset) % 1
-                span = min(speed / (4 * cadence), 0.105)
+                span = min(speed / (4 * cadence), 0.065)
                 if gait in NO_TRANSLATION or gait in ("left", "right"):
                     span = 0.0
                     if gait != "in_place":
@@ -115,14 +118,23 @@ class Go2Model:
                 else:
                     swing = (phase - 0.58) / 0.42
                     x = -span * math.cos(math.pi * swing)
-                    z += (0.073 if gait == "fast" else 0.053) * math.sin(math.pi * swing)**2
+                    z += (0.046 if gait == "fast" else 0.033) * math.sin(math.pi * swing)**2
             cosine = (x*x + z*z - upper*upper - lower*lower) / (2 * upper * lower)
             knee = -math.acos(max(-1, min(1, cosine)))
             thigh = math.atan2(-x, -z) - math.atan2(lower * math.sin(knee), upper + lower * math.cos(knee))
-            angles.update({f"{leg}_hip_joint": hip, f"{leg}_thigh_joint": thigh, f"{leg}_calf_joint": knee})
-        return angles
+            wheel = 0.0
+            if mode == "walk":
+                wheel = time * speed / WHEEL_RADIUS
+                if gait == "reverse":
+                    wheel = -abs(wheel)
+            angles.update({
+                f"{leg}_hip_joint": hip, f"{leg}_thigh_joint": thigh,
+                f"{leg}_calf_joint": knee, f"{leg}_foot_joint": wheel,
+            })
+        return {joint.name: max(joint.lower, min(joint.upper, angles[joint.name]))
+                for joint in self.joints if joint.name in angles}
 
-    def pose(self, state, elapsed=0):
+    def pose(self, state, elapsed=0, motors=None):
         if state is None:
             mode, gait, speed, time, lift, rpy = "idle", "straight", 0, 0, 0, (0, 0, 0)
         else:
@@ -130,9 +142,17 @@ class Go2Model:
             time = state.received_at + elapsed
             lift = max(0, state.position[2]) if mode == "jump" else 0
             rpy = np.deg2rad(state.attitude)
-        angles = self.joint_angles(mode, gait, speed, time, lift)
-        if state is not None and state.telemetry is not None:
-            angles = {sample.joint: sample.angle for sample in state.motors if sample.angle is not None}
+        live = state is not None and state.telemetry is not None
+        if motors is None:
+            motors = tuple(sample for sample in state.motors
+                           if state.received_at - sample.received_at <= Runner.SIGNAL_TIMEOUT) if state else ()
+        # A real feedback frame can omit individual joint angles. Keep a neutral
+        # pose for those joints rather than inventing a gait or forcing zero.
+        if live or motors:
+            angles = self.joint_angles("stand", "straight", 0, 0, 0)
+            angles.update({sample.joint: sample.angle for sample in motors if sample.angle is not None})
+        else:
+            angles = self.joint_angles(mode, gait, speed, time, lift)
         base = np.eye(4)
         base[:3, :3] = rpy_rotation(rpy)
         frames = {self.root: base}
@@ -142,7 +162,7 @@ class Go2Model:
                 angle = max(joint.lower, min(joint.upper, angles.get(joint.name, 0)))
                 frame[:3, :3] = frame[:3, :3] @ rotation(joint.axis, angle)
             frames[joint.child] = frame
-        floor = min(frames[f"{leg}_foot"][2, 3] for leg in LEGS) - 0.022
+        floor = min(frames[f"{leg}_foot"][2, 3] for leg in LEGS) - WHEEL_RADIUS
         for frame in frames.values():
             frame[2, 3] += lift - floor
         return frames
@@ -160,18 +180,21 @@ def load_model():
             raise ValueError(f"关节缺少父连杆或子连杆 {name}")
         parent, child = parent_node.attrib["link"], child_node.attrib["link"]
         axis, low, high = None, 0, 0
-        if node.attrib["type"] == "revolute":
+        if node.attrib["type"] in ("revolute", "continuous"):
             axis = vector(node.find("axis"), "xyz", "1 0 0")
             length = np.linalg.norm(axis)
             if length == 0:
                 raise ValueError(f"关节轴长为零 {name}")
             axis /= length
-            limit = node.find("limit")
-            if limit is None:
-                raise ValueError(f"关节缺少限位 {name}")
-            low, high = float(limit.attrib["lower"]), float(limit.attrib["upper"])
-            if not math.isfinite(low) or not math.isfinite(high) or low > high:
-                raise ValueError(f"关节限位无效 {name}")
+            if node.attrib["type"] == "continuous":
+                low, high = -math.inf, math.inf
+            else:
+                limit = node.find("limit")
+                if limit is None:
+                    raise ValueError(f"关节缺少限位 {name}")
+                low, high = float(limit.attrib["lower"]), float(limit.attrib["upper"])
+                if not math.isfinite(low) or not math.isfinite(high) or low > high:
+                    raise ValueError(f"关节限位无效 {name}")
         elif node.attrib["type"] != "fixed":
             raise ValueError(f"不支持的关节类型 {node.attrib['type']}")
         joints_by_parent.setdefault(parent, []).append(Joint(name, parent, child, origin(node), axis, low, high))
@@ -201,7 +224,7 @@ def load_model():
                 if mesh is None:
                     continue
                 filename = mesh.attrib["filename"]
-                if not filename.startswith("package://go2_description/dae/"):
+                if not filename.startswith(MESH_PREFIX):
                     raise ValueError(f"无法解析机器狗网格 {filename}")
                 stem = Path(filename).stem
                 matrix = origin(visual)

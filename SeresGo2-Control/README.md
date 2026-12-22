@@ -1,53 +1,71 @@
-# ui0.6 开发与对接说明
+# ui.14 开发与接口说明
 
-[返回项目首页](../README.md) | [ui0.6 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6)
+[项目首页](../README.md) · [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) · [Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
 
-## 1. 控制链路
+## 运行入口与数据流
 
-`ManualPage._emit_selected` 解析被选中的动作，`TestsPage._emit_rows` 按步骤与循环次数展开命令。两者调用 `control_signals.signal_for_step` 映射指令及参数，再由 `packet` 构建 UTF-8 文本。最终通过 `start.ControlSession.emit_control` 的 IPv4 UDP 临时套接字调用 `sendto`。
+- `start.py` 创建 Qt 主界面，ControlSession 每 100 ms 更新状态，运动页与设备总览共用同一个 RobotState。
+- `control_signals.py` 定义当前 UDP 文本报文和参数规则。运动控制及测试用例经 emit_control 向目标 IPv4/UDP 8091 发送。
+- `seres_udp.py` 的 Sd1Receiver 在本机 UDP 8090 接收 T、J、P。T 中的速度和姿态驱动机身，J 中的具名关节角驱动 URDF 正运动学。缺值保持空白，关节样本超过 1.5 s 失效。
+- `saidog/HAL_udp_receive.py` 接收 8080 CSV 并按信号配置写入数据中心；48 个热管理测点和 UT3200 八通道由 BLL 提供线程安全快照。模型悬浮信息分别显示 SD1 电机反馈和 UDP 8080 绕组/壳体温度、电流。
+- `sdk_transport.py` 与 Linux SDK 网关支持扩展的 16 电机低层遥测，兼容旧 12 电机帧。轮毂索引和设备固件返回仍须现场确认。
 
-默认控制目标为运动控制页面填写的设备 IP 及 UDP 8091；目标端口可以修改。端口 8080 用于热管理接收。地址为空仅生成报文。源端口由临时套接字分配。
+## 接口定义
 
-| 动作 | 示例数据报 |
+所有 UDP 数据报采用 UTF-8，逗号分隔。无值字段留空。运动命令发往 Ubuntu/设备 8091。默认 UDP 路径每次点击发送一包，测试用例按步骤批量发送，报文内不含时间。组合执行时序需要接收端协议支持。
+
+| 程序接口 | 示例 |
 |---|---|
-| 直立 | `StandUp` |
-| 待机 | `BalanceStand` |
-| 前进 | `Move,0.30,0.00,0.00` |
-| 快走 | `Move,0.50,0.00,0.00` |
-| 后退 | `Move,-0.25,0.00,0.00` |
-| 左移 | `Move,0.00,0.20,0.00` |
-| 右移 | `Move,0.00,-0.20,0.00` |
-| 原地左转 | `Move,0.00,0.00,0.30` |
-| 原地右转 | `Move,0.00,0.00,-0.30` |
-| 停止 | `StopMove` |
-| 软件急停 | `Damp` |
+| StandUp / StandDown / BalanceStand / RecoveryStand | StandUp |
+| SwitchGait（桥接约定） | SwitchGait,0 |
+| Move(vx, vy, vyaw) | Move,0.30,0.00,0.00 |
+| StopMove / Damp | Damp |
 
-`Move` 包含 `vx,vy,vyaw`，单位分别为 m/s、m/s、rad/s。速度格式固定两位小数，方向由分量正负表示。界面幅值输入范围 0.01–2.00，实际设备限制需确认。
+SwitchGait,0/1 为项目双方约定。Go2-W 的官方 SDK 示例中相应调用为注释，桥接端须确认支持的方式。
 
-当前默认控制路径保留计划持续时间输入与循环配置，报文本身不携带时长、序号或旧协议帧头。连续下发的组合工况需要联合约定执行队列、时序、回执与停止策略。本机发送成功代表 sendto 调用完成，设备侧反馈需要另行证实。软件急停触发 Damp 和本地操作锁定，解除本机急停不产生独立恢复报文。
+接收 8090：
 
-旧 SDK2 桥接和 SD1 兼容代码保留在历史实现中。当前界面采用默认 UDP 文本发送入口。
+```text
+SD1,T,seq,t_ms,action,phase,vx,vy,vyaw,roll,pitch,yaw,fault
+SD1,J,seq,t_ms,joint,torque,temperature,current,angle,angular_velocity
+SD1,P,seq,t_ms,voltage,current,soc
+```
 
-## 2. 热管理采集
+速度 m/s、角速度 rad/s、姿态角与关节角 rad、力矩 N·m、温度 °C、电流 A、电压 V、SOC %。T 的 phase 为 executing/completed/stopped/failed。J 的关节名采用 URDF 命名，FL、FR、RL、RR 各有 hip_joint、thigh_joint、calf_joint 和 foot_joint。大小写及 knee/wheel 简写由接收端归一化。
 
-- `saidog/HAL_udp_receive.py` 监听 UDP 8080，UTF-8 解码后按英文逗号分割。字段下标按配置排列，停用字段保留原位置。
-- `saidog/signals_config.json` 定义 48 个机器狗测点。四条腿顺序为 FL、FR、RL、RR，每条腿按髋、大腿、膝、轮毂四电机排列，每电机依次为绕组温度、壳体温度、电流。
-- UT3200+ 经 `HAL_ut3200_serial.py` 通过串口 9600 8N1 查询 `FETCH?`，目标采集间隔 0.5 s。
-- `HAL_pre203_rtsp.py` 使用 OpenCV FFmpeg 获取 RTSP 视频；相机叠加温度作为画面显示。
-- `BLL_datahub_v.py` 通过线程安全快照同步读数，记录采集时间。数据看门狗每 5 s 检查并清空超过阈值的旧读数。
-- `saidog/UI_main.py` 提供四腿电机矩阵、8 通道读数、分组曲线、图例与视频。切换分组时所有已采样测点仍在缓存。
-- 默认温度配置范围为 -20 至 150 °C，当前温度报警函数仅处理 °C 信号。电流配置范围 0 至 50 A。
+接收 8080：四条腿 FL、FR、RL、RR，每条腿髋、大腿、膝、轮毂，每个电机绕组温度、壳体温度、电流，共 48 个字段。位置与 `saidog/signals_config.json` 对齐。UT3200 8 路经串口 9600 8N1 轮询；IRCam 经 RTSP 取流。
 
-程序打包后首次启动将默认信号配置复制到用户应用数据目录。通过热管理界面「配置文件」编辑并点击「重新启动窗口」加载。CSV 保存在应用数据目录 `csv_data`。RTSP 地址可在会话中设置，也可通过 `SAIDOG_RTSP_URL` 预填。
+具体对接步骤、字段及测试报文见 [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md)。
 
-## 3. 待联合确认
+## 模型资源
 
-- 控制端 UDP 监听地址、端口与实际函数映射。
-- 动作受理、执行阶段、执行完成、故障和停稳反馈。
-- 实际 `vx/vy/vyaw`、姿态角、电源状态和关节扭矩、角度、角速度的接收定义。
-- 48 路机器狗测点在设备侧的实际通道及更新周期。
-- 组合工况的计时、队列、停止与断联处理。
+本版本使用 [Unitree 官方 Go2-W URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2w_description) 与 8 个 DAE/STL 文件。原始网格在 `../go2w_src/dae`，运行资产位于 `assets/go2w`。预览采用 URDF 父子变换和关节限位，原始网格优先使用 OpenGL 深度缓冲渲染；兼容模式使用简化网格。无绑定材质的 DAE 轮胎采用深色胎面和中性轮毂配色。
 
-## 4. 三维预览
+资源生成命令（需要 pycollada、trimesh、fast-simplification、numpy）：
 
-左键拖动旋转、右键拖动滚转、滚轮缩放、双击复位。点击关节点查看设备反馈。模型资源位于仓库的 URDF 与 `assets/go2/`，缺失数据保持空值。
+```powershell
+python tools/prepare_go2_meshes.py ../go2w_src/dae assets/go2w/meshes.npz
+python tools/prepare_go2_meshes.py ../go2w_src/dae assets/go2w/detail.npz --full-detail
+```
+
+## 运行、测试与打包
+
+```powershell
+python -m pip install -r requirements.txt
+$env:QT_API='pyside6'
+python start.py
+python -m unittest discover -s tests
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui14 SeresGo2-Control.spec
+```
+
+Linux SDK 网关单独在 Ubuntu 构建，并提供实际 SDK2 路径：
+
+```bash
+cmake -S bridge -B build-bridge -DUNITREE_SDK2_DIR=/path/to/unitree_sdk2
+cmake --build build-bridge -j
+```
+
+当前为联合调试版本。64 项自动化测试及 16 路实际 UDP 回环渲染通过。实际设备运动、组合时序和 SDK 网关构建/固件联调尚待现场验证。
+
+历史发行版本仍可通过 [ui0.6](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) 和 [v0.1.11](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/v0.1.11) 获取。

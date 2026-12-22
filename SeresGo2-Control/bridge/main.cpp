@@ -226,7 +226,8 @@ void send_sport(const SportModeState_& sport) {
 void send_low(const LowState_& low) {
     std::ostringstream packet;
     packet << "S2 L " << +low.bms_state().soc() << ' ' << low.power_v() << ' ' << low.power_a();
-    for (size_t index = 0; index < 12; ++index) {
+    // Go2-W: twelve leg joints followed by four wheel motors.
+    for (size_t index = 0; index < 16; ++index) {
         const auto& motor = low.motor_state()[index];
         packet << ' ' << +motor.temperature() << ' ' << motor.tau_est()
                << ' ' << motor.q() << ' ' << motor.dq() << ' ' << motor.lost();

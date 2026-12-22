@@ -1,5 +1,7 @@
 """Desktop entry point for the SERES Go2 control application."""
 
+import math
+from go2_model import ROBOT_MODEL
 import sqlite3
 import sys
 from collections import deque
@@ -28,18 +30,18 @@ from appearance import (
 from diagnostics import TelemetryPage
 from journal import Journal, LogPage
 from localization import display, translate_widgets
-from control_signals import COMMAND_PORT, interface_text, packet, signal_for_step
+from control_signals import COMMAND_PORT, THERMAL_PORT, interface_text, packet, signal_for_step
 from motion_control import DisconnectedTransport, Runner, ScenarioStore, SimulatedTransport
 from pages import ManualPage, Overview, TestsPage, ask, warn
 from sdk_transport import SDKTransport
-from seres_udp import SeresUdpTransport, interface_fields
-from version import APP_VERSION
+from seres_udp import Sd1Receiver, SeresUdpTransport, interface_fields
+from version import DISPLAY_VERSION
 
 PAGES = {
     "overview": "设备总览", "telemetry": "实时遥测", "robot": "机器狗控制",
     "tests": "测试管理", "logs": "运行日志", "thermal": "能量测试管理平台",
 }
-ROBOT_PAGES = {"robot": "运动控制", **{key: PAGES[key] for key in ("tests", "logs")}}
+ROBOT_PAGES = {"robot": "运动控制", "tests": PAGES["tests"]}
 PHASES = {
     "ready": "就绪", "waiting": "等待工况反馈", "running": "用例执行中", "stopping": "等待停止反馈",
     "switched": "工况已确认", "done": "用例已完成", "cancelled": "已停止", "failed": "执行异常",
@@ -72,6 +74,9 @@ class ControlSession(C.QObject):
         self.control_open = False
         self.control_host = ""
         self.control_port = COMMAND_PORT
+        self.feedback_port = 8090
+        self.feedback = None
+        self.feedback_clock = monotonic
         self._link_status = None
         self.now = monotonic()
         self.samples = deque(maxlen=156)
@@ -83,7 +88,42 @@ class ControlSession(C.QObject):
     @property
     def state(self):
         state = self.runner.state
-        return state if state is not None and 0 <= self.now - state.received_at <= Runner.SIGNAL_TIMEOUT else None
+        if state is None and self.feedback is not None:
+            state = self.feedback.poll(self.now)
+        if state is None:
+            return None
+        if self.now - state.received_at > Runner.SIGNAL_TIMEOUT:
+            return None
+        return state
+
+    def close_feedback(self):
+        feedback = self.feedback
+        self.feedback = None
+        if feedback is not None:
+            feedback.close()
+
+    def listen_feedback(self, port=None):
+        if port is None:
+            port = self.feedback_port
+        try:
+            port = int(port)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("反馈端口须为 1–65535。") from exc
+        if port == THERMAL_PORT:
+            raise ValueError("8080 留给热管理接收，姿态反馈请使用其他 UDP 端口。")
+        if not 1 <= port <= 65535:
+            raise ValueError("反馈端口须为 1–65535。")
+        current = self.feedback
+        if (current is not None and not current.closed
+                and current.listen_port == port and current.bound_port is not None):
+            self.feedback_port = port
+            return current
+        self.close_feedback()
+        self.feedback_port = port
+        if not isinstance(self.transport, DisconnectedTransport):
+            return None
+        self.feedback = Sd1Receiver(listen_port=port, clock=self.feedback_clock)
+        return self.feedback
 
     def can_start(self):
         return self.runner.can_start(self.now)
@@ -121,6 +161,9 @@ class ControlSession(C.QObject):
         events = getattr(self.transport, "events", None)
         if events is not None:
             for category, detail in events():
+                self.record(category, detail)
+        if self.feedback is not None:
+            for category, detail in self.feedback.events():
                 self.record(category, detail)
         if self.now >= self.next_sample:
             fields = interface_fields(state)
@@ -218,6 +261,8 @@ class ControlSession(C.QObject):
             raise
         if isinstance(self.transport, (SDKTransport, SeresUdpTransport)):
             self.transport.shutdown()
+        if not isinstance(transport, DisconnectedTransport):
+            self.close_feedback()
         self.transport = transport
         if self.runner.stop_unconfirmed:
             self.runner.transport = transport
@@ -390,7 +435,7 @@ class MainWindow(W.QMainWindow):
 
     def __init__(self, store_path, transport=None, legacy=None):
         super().__init__()
-        self.setWindowTitle(f"赛力斯 · 四足机器狗能量管理平台  {APP_VERSION}")
+        self.setWindowTitle(f"赛力斯 · {ROBOT_MODEL} 能量管理平台  {DISPLAY_VERSION}")
         self.resize(self.DESIGN_WIDTH, self.DESIGN_HEIGHT)
         self.setMinimumSize(1080, 700)
         self._leave = False
@@ -452,6 +497,10 @@ class MainWindow(W.QMainWindow):
         self.session.updated.connect(self._refresh)
         if isinstance(self.session.transport, DisconnectedTransport):
             self.session.record("系统", "控制台已启动，机器狗未连接")
+            try:
+                self.session.listen_feedback()
+            except OSError as exc:
+                self.session.record("异常", f"SD1 姿态反馈监听失败：{exc}")
         else:
             self.session.record("系统", f"{self.session.transport.label}已就绪")
         self.session.tick()
@@ -584,7 +633,7 @@ class MainWindow(W.QMainWindow):
         title = W.QVBoxLayout()
         title.setSpacing(0)
         title.addWidget(text("四足机器狗测试控制台", "brand"))
-        version = text(f"版本 {APP_VERSION}", "small")
+        version = text(DISPLAY_VERSION, "small")
         version.setObjectName("versionChip")
         title.addWidget(version, 0, C.Qt.AlignLeft)
         layout.addLayout(title)
@@ -687,13 +736,6 @@ class MainWindow(W.QMainWindow):
             self.navigation_group.addButton(item)
             self.navigator[key] = item
         layout.addStretch(1)
-        layout.addWidget(line())
-        layout.addWidget(text("设备", "small"))
-        device, box = card("inset", spacing=2, margins=(8, 6, 8, 7))
-        box.addWidget(text("赛力斯机器狗", "section"))
-        self.device_state = text("等待反馈", "small")
-        box.addWidget(self.device_state)
-        layout.addWidget(device)
         return side
 
     def _toggle_robot_menu(self, expanded):
@@ -708,9 +750,7 @@ class MainWindow(W.QMainWindow):
         bar.setFixedHeight(30)
         layout = W.QHBoxLayout(bar)
         layout.setContentsMargins(14, 0, 14, 0)
-        self.footer_link = text("等待设备反馈", "small")
         self.footer_phase = text("就绪", "small")
-        layout.addWidget(self.footer_link)
         layout.addStretch(1)
         layout.addWidget(self.footer_phase)
         return bar
@@ -822,13 +862,28 @@ class MainWindow(W.QMainWindow):
     def _refresh(self):
         state = self.session.state
         runner = self.session.runner
-        self.overview.robot.set_state(state)
-        self.manual.robot.set_state(state)
+        preview_motors = state.motors if state is not None else (
+            self.session.feedback.motor_snapshot() if self.session.feedback is not None else ())
+        self.overview.robot.set_state(state, preview_motors, self.session.now)
+        self.manual.robot.set_state(state, preview_motors, self.session.now)
+        thermal = self._thermal_readings()
+        thermal_values = {}
+        for row in thermal:
+            try:
+                value = float(row.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value):
+                thermal_values[row["id"]] = value
+        self.overview.robot.set_thermal_values(thermal_values)
+        self.manual.robot.set_thermal_values(thermal_values)
         self.overview.update_device(state, tuple(self.session.samples), self.session.now, self.session.transport,
-                                    self._thermal_readings())
+                                    thermal)
         self._refresh_capture_buttons()
         if self._active_page == "telemetry":
-            self.telemetry.update_data(state, self.session.transport, self.session.now)
+            feedback = self.session.feedback
+            shown = feedback if feedback is not None and interface_fields(state) else self.session.transport
+            self.telemetry.update_data(state, shown, self.session.now)
         if self._active_page == "logs" and self._log_dirty:
             self.logs.refresh()
             self._log_dirty = False
@@ -844,17 +899,6 @@ class MainWindow(W.QMainWindow):
         self.emergency_btn.setText("急停已锁定" if runner.emergency_latched else "软件急停")
         self.reset_stop_btn.setVisible(runner.emergency_latched)
         self.reset_stop_btn.setEnabled(runner.can_reset_emergency(self.session.now))
-        transport = self.session.transport
-        if isinstance(transport, DisconnectedTransport):
-            connectivity = "未连接"
-        elif isinstance(transport, SeresUdpTransport) and not transport.closed and interface_fields(state):
-            connectivity = "反馈在线"
-        elif isinstance(transport, SeresUdpTransport) and transport.closed:
-            connectivity = "已离线"
-        else:
-            connectivity = "等待周期帧"
-        self.device_state.setText(connectivity)
-        self.footer_link.setText(connectivity if docking else f"{transport.label}   /   {connectivity}")
         phase = phase_label(runner)
         self.footer_phase.setText(f"急停锁定 · {phase}" if runner.emergency_latched else phase)
         if self._ui_language == "en":
@@ -895,6 +939,7 @@ class MainWindow(W.QMainWindow):
             event.ignore()
             return
         self.session.timer.stop()
+        self.session.close_feedback()
         self.session.record("系统", "关闭控制台")
         self.inspector.log.clear()
         if self.thermal_monitor is not None and not self.thermal_monitor.stop_on_quit():

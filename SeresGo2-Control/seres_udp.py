@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from math import hypot, degrees
 from queue import SimpleQueue
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, current_thread
 from time import monotonic
 
 from motion_control import MOTOR_NAMES, MotorFeedback, RobotState
@@ -60,13 +60,15 @@ PHASE_NAMES = {
     "executing": "执行中", "completed": "已完成", "stopped": "已停止", "failed": "失败",
 }
 READING_SOURCE = "赛力斯 UDP"
-PROTOCOL_JOINTS = (
-    ("FL_hip_joint", "左前腿髋关节"), ("FL_calf_joint", "左前腿膝关节"),
-    ("FR_hip_joint", "右前腿髋关节"), ("FR_calf_joint", "右前腿膝关节"),
-    ("RL_hip_joint", "左后腿髋关节"), ("RL_calf_joint", "左后腿膝关节"),
-    ("RR_hip_joint", "右后腿髋关节"), ("RR_calf_joint", "右后腿膝关节"),
+PROTOCOL_JOINTS = tuple(
+    (f"{leg}_{joint}_joint", f"{leg_name}{joint_name}")
+    for leg, leg_name in (("FL", "左前腿"), ("FR", "右前腿"), ("RL", "左后腿"), ("RR", "右后腿"))
+    for joint, joint_name in (("hip", "髋关节"), ("thigh", "大腿关节"), ("calf", "膝关节"), ("foot", "轮毂电机"))
 )
-JOINT_ALIASES = {"hip": "hip", "thigh": "thigh", "knee": "calf", "calf": "calf"}
+JOINT_ALIASES = {
+    "hip": "hip", "thigh": "thigh", "knee": "calf", "calf": "calf",
+    "wheel": "foot", "foot": "foot",
+}
 INTERFACE_MODES = {"stand": ACTION_NAMES["stand"], "walk": "行走", "idle": ACTION_NAMES["idle"]}
 INTERFACE_GAITS = {gait: ACTION_NAMES[command[0]] for gait, command in GAIT_COMMANDS.items()}
 
@@ -103,7 +105,7 @@ def command_line(seq, verb, *fields):
 
 
 def _joint_name(token):
-    leg, _, joint = token.partition("_")
+    leg, _, joint = token.strip().lower().removesuffix("_joint").partition("_")
     leg_name = {"fl": "FL", "fr": "FR", "rl": "RL", "rr": "RR"}.get(leg)
     joint_name = JOINT_ALIASES.get(joint)
     if leg_name is None or joint_name is None:
@@ -575,4 +577,175 @@ class SeresUdpTransport:
                                 (sample["vx"], sample["vy"], sample["vyaw"]), sample["vyaw"], self._battery,
                                 attitude, sample["fault"]),
             self._ack,
+        )
+
+
+class Sd1Receiver:
+    """Receive-only SD1 feedback. Bind on the caller thread; this object never sends commands."""
+
+    label = "SD1 姿态反馈"
+
+    def __init__(self, listen_port=LISTEN_PORT, listen_host="0.0.0.0", clock=monotonic):
+        port = int(listen_port)
+        if port == THERMAL_PORT:
+            raise ValueError("8080 留给热管理接收，姿态反馈请使用其他 UDP 端口。")
+        if port != 0 and not 1 <= port <= 65535:
+            raise ValueError("反馈端口须为 1–65535。")
+        self.listen_port = port
+        self.listen_host = listen_host
+        self.clock = clock
+        self._closed = Event()
+        self._lock = Lock()
+        self._events = SimpleQueue()
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind((listen_host, port))
+            sock.settimeout(0.05)
+        except OSError:
+            sock.close()
+            raise
+        self._socket = sock
+        self.bound_port = sock.getsockname()[1]
+        self._sample = None
+        self._sample_at = None
+        self._motors = {}
+        self._battery = (None, None, None)
+        self._sequence = 0
+        self._state = None
+        self._thread = Thread(target=self._run, daemon=True)
+        self._thread.start()
+        self._events.put(("通信", f"正在监听 SD1 姿态反馈 {self.listen_host}:{self.bound_port}"))
+
+    @property
+    def closed(self):
+        return self._closed.is_set()
+
+    def events(self):
+        while not self._events.empty():
+            yield self._events.get_nowait()
+
+    def linked(self, now):
+        with self._lock:
+            return self._sample_at is not None and now - self._sample_at <= LINK_TIMEOUT
+
+    def motor_snapshot(self):
+        """Joint frames are available independently of the periodic attitude frame."""
+        with self._lock:
+            return tuple(self._motors.values())
+
+    def poll(self, now):
+        with self._lock:
+            if self._sample is None or self._sample_at is None:
+                return None
+            if now - self._sample_at > LINK_TIMEOUT:
+                return None
+            self._publish_locked()
+            return self._state
+
+    def close(self):
+        self._closed.set()
+        sock = self._socket
+        self._socket = None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not current_thread():
+            thread.join(0.5)
+
+    def _run(self):
+        sock = self._socket
+        try:
+            while sock is not None and not self._closed.is_set():
+                try:
+                    data, _source = sock.recvfrom(4096)
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                self._ingest(data, self.clock())
+        finally:
+            self._closed.set()
+
+    def _ingest(self, data, now):
+        if len(data) > 1200:
+            self._events.put(("异常", "丢弃 UDP 报文：报文超过 1200 字节"))
+            return
+        try:
+            fields = data.decode("utf-8").strip().split(",")
+            if len(fields) < 3 or fields[0] != "SD1":
+                raise ValueError("非 SD1 报文")
+            if fields[1] == "T":
+                self._telemetry(fields, now)
+            elif fields[1] == "J":
+                self._joint(fields, now)
+            elif fields[1] == "P":
+                self._power(fields)
+            elif fields[1] != "A":
+                raise ValueError(f"未知报文 {fields[1]}")
+        except (UnicodeError, ValueError) as exc:
+            self._events.put(("异常", f"丢弃 UDP 报文：{exc}"[:180]))
+
+    def _telemetry(self, fields, now):
+        if len(fields) != 13:
+            raise ValueError("周期帧字段数量不符")
+        phase = fields[5]
+        if phase not in PHASES:
+            raise ValueError("周期帧阶段无效")
+        fault = parse_number(fields[12])
+        sample = {
+            "action": fields[4], "phase": phase,
+            "vx": parse_number(fields[6]), "vy": parse_number(fields[7]), "vyaw": parse_number(fields[8]),
+            "roll": parse_number(fields[9]), "pitch": parse_number(fields[10]), "yaw": parse_number(fields[11]),
+            "fault": None if fault is None else int(fault),
+        }
+        with self._lock:
+            self._sample = sample
+            self._sample_at = now
+            self._sequence += 1
+            self._publish_locked()
+
+    def _joint(self, fields, now):
+        if len(fields) != 10:
+            raise ValueError("关节帧字段数量不符")
+        joint = _joint_name(fields[4])
+        if joint is None:
+            raise ValueError(f"未知关节 {fields[4]}")
+        values = [parse_number(fields[index]) for index in range(5, 10)]
+        motor = MotorFeedback(joint, now, values[1], values[0], values[2], READING_SOURCE, values[3], values[4])
+        with self._lock:
+            self._motors[joint] = motor
+            if self._sample is not None:
+                self._publish_locked()
+
+    def _power(self, fields):
+        if len(fields) != 7:
+            raise ValueError("电源帧字段数量不符")
+        voltage, current, soc = (parse_number(fields[index]) for index in range(4, 7))
+        with self._lock:
+            self._battery = (soc, voltage, current)
+            if self._sample is not None:
+                self._publish_locked()
+
+    def _publish_locked(self):
+        sample = self._sample
+        if sample is None:
+            return
+        mode, gait = ACTION_STATE.get(sample["action"], ("idle", "straight"))
+        speed = hypot(sample["vx"] or 0, sample["vy"] or 0)
+        fault = ""
+        if sample["fault"] not in (None, 0):
+            fault = f"故障 {sample['fault']}"
+        attitude = tuple(None if value is None else degrees(value)
+                         for value in (sample["roll"], sample["pitch"], sample["yaw"]))
+        rendered = tuple(0.0 if value is None else value for value in attitude)
+        self._state = RobotState(
+            self._sequence, self._sample_at, mode, ACTION_NAMES.get(sample["action"], sample["action"]),
+            speed, (0.0, 0.0, 0.0), rendered, False, None, fault, gait,
+            tuple(self._motors.values()),
+            SeresStatus(sample["action"], sample["phase"],
+                        (sample["vx"], sample["vy"], sample["vyaw"]), sample["vyaw"], self._battery,
+                        attitude, sample["fault"]),
         )

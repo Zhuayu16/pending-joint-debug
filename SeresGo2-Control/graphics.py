@@ -11,10 +11,11 @@ from qtpy import QtGui as G
 from qtpy import QtWidgets as W
 
 from appearance import PALETTES
-from go2_model import URDF_PATH, load_model
+from go2_model import ROBOT_MODEL, URDF_PATH, load_model
 from localization import display
 from go2_render import detail_renderer
 from motor_overlay import MotorOverlay
+from motion_control import Runner
 
 
 def camera_axes(azimuth, elevation, roll):
@@ -27,8 +28,8 @@ def camera_axes(azimuth, elevation, roll):
                             up * math.cos(roll) - right * math.sin(roll), direction))
 
 
-CAMERA_TARGET = np.array((0.03, 0, 0.19))
-CAMERA_DISTANCE = 2.2
+CAMERA_TARGET = np.array((0.035, 0, 0.30))
+CAMERA_DISTANCE = 3.1
 LIGHT = np.array((0.24, -0.38, 0.89))
 
 
@@ -37,7 +38,7 @@ def view_projection(camera, width, height, zoom, side):
     view = np.eye(4)
     view[:3, :3] = camera.T
     view[:3, 3] = -(camera.T @ eye)
-    scale = min(width / 0.98, height / 0.64) * zoom
+    scale = min(width / 1.1, height / 0.85) * zoom
     sx, sy = 2 * scale / width, 2 * scale / height
     near, far = 0.1, 5.0
     projection = np.zeros((4, 4))
@@ -58,6 +59,9 @@ class RobotView(W.QWidget):
         self.colors = PALETTES["dark"]
         self.state = None
         self.last_state = None
+        self.motor_samples = ()
+        self.pose_motors = None
+        self.thermal_values = {}
         self.sampled_at = 0.0
         self.freeze_at = 0.0
         self.side = False
@@ -148,10 +152,23 @@ class RobotView(W.QWidget):
         self.motor_overlay.set_colors(colors)
         self.update()
 
-    def set_state(self, state):
-        if state == self.state:
+    def set_thermal_values(self, values):
+        if values != self.thermal_values:
+            self.thermal_values = values
+            self.motor_overlay.refresh()
+            self.update()
+
+    def set_state(self, state, motors=None, now=None):
+        now = (state.received_at if state else monotonic()) if now is None else now
+        samples = state.motors if motors is None and state else (motors or ())
+        fresh = tuple(sample for sample in samples if now - sample.received_at <= Runner.SIGNAL_TIMEOUT)
+        if state == self.state and fresh == self.motor_samples:
             return
         old = self.state
+        motor_changed = fresh != self.motor_samples
+        self.motor_samples = fresh
+        if state is not None or fresh:
+            self.pose_motors = fresh
         if state is None:
             self.freeze_at = self._elapsed()
         else:
@@ -160,7 +177,7 @@ class RobotView(W.QWidget):
         self.state = state
         self.motor_overlay.refresh()
         self._update_timer()
-        if (old is None or state is None or old.mode != state.mode
+        if (motor_changed or old is None or state is None or old.mode != state.mode
                 or old.attitude != state.attitude or old.position != state.position
                 or old.motors != state.motors):
             self.update()
@@ -169,7 +186,8 @@ class RobotView(W.QWidget):
         return min(0.12, monotonic() - self.sampled_at) if self.state else self.freeze_at
 
     def _update_timer(self):
-        animated = self.model is not None and self.state and self.state.mode in ("walk", "jump")
+        animated = (self.model is not None and self.state and self.state.telemetry is None
+                    and self.state.mode in ("walk", "jump"))
         if animated and self.isVisible():
             if not self.timer.isActive():
                 self.timer.start()
@@ -222,7 +240,7 @@ class RobotView(W.QWidget):
             return clip[..., :2] / clip[..., 3, None] * np.array((1, -1)) * half_size + half_size
 
         self._draw_floor(painter, project)
-        frames = self.model.pose(self.last_state, self._elapsed())
+        frames = self.model.pose(self.last_state, self._elapsed(), self.pose_motors)
         renderer = None if self.detail_failed else detail_renderer()
         if renderer is not None:
             pixel_ratio = self.devicePixelRatioF()
@@ -242,14 +260,20 @@ class RobotView(W.QWidget):
         painter.setPen(G.QColor(p["muted"]))
         painter.drawText(
             self.rect().adjusted(12, 9, -12, -10), C.Qt.AlignTop | C.Qt.AlignLeft,
-            f"{display('机器狗模型', language)}  /  {display('原始网格' if renderer else '兼容预览', language)}",
+            f"{ROBOT_MODEL}  /  {display('原始网格' if renderer else '兼容预览', language)}",
         )
         painter.drawText(self.rect().adjusted(12, 9, -12, -10), C.Qt.AlignTop | C.Qt.AlignRight,
                          display("点击关节查看电机 · 拖动旋转", language))
         if self.state is None:
             painter.setPen(G.QColor(p["red"]))
             painter.drawText(self.rect().adjusted(12, 9, -12, -10),
-                             C.Qt.AlignBottom | C.Qt.AlignRight, display("无实时反馈", language))
+                             C.Qt.AlignBottom | C.Qt.AlignRight,
+                             "暂无机身姿态反馈" if self.motor_samples else display("无实时反馈", language))
+        if (self.state is not None and self.state.telemetry is not None) or self.motor_samples:
+            count = sum(sample.angle is not None for sample in self.motor_samples)
+            painter.setPen(G.QColor(p["muted"]))
+            painter.drawText(self.rect().adjusted(12, 31, -12, -10),
+                             C.Qt.AlignTop | C.Qt.AlignLeft, f"实时关节角 {count} / 16")
 
     def _draw_axes(self, painter, camera):
         center = C.QPointF(42, self.height() - 40)
@@ -269,7 +293,7 @@ class RobotView(W.QWidget):
     def _draw_floor(self, painter, project):
         state = self.last_state
         x, y = state.position[:2] if state else (0, 0)
-        if state and state.mode == "walk":
+        if state and state.telemetry is None and state.mode == "walk":
             yaw = math.radians(state.attitude[2])
             distance = state.speed * self._elapsed()
             x += distance * math.cos(yaw)

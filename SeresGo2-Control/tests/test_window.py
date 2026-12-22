@@ -36,6 +36,16 @@ class WindowTests(unittest.TestCase):
         return window
 
     def dispose(self, window):
+        session = getattr(window, "session", None)
+        if session is not None:
+            session.timer.stop()
+            closer = getattr(session, "close_feedback", None)
+            if closer is not None:
+                closer()
+            elif session.feedback is not None:
+                session.feedback.close()
+                session.feedback = None
+        window.hide()
         window.deleteLater()
         C.QCoreApplication.sendPostedEvents(None, C.QEvent.DeferredDelete)
 
@@ -141,7 +151,8 @@ class WindowTests(unittest.TestCase):
         manual = self.window.manual
         self.assertEqual(
             set(manual.choice_buttons),
-            {"stand", "walk", "idle", "custom", "fast", "reverse", "left", "right", "yaw_left", "yaw_right"},
+            {"stand", "crouch", "idle", "recover", "wheel", "limb", "walk", "custom",
+             "fast", "reverse", "left", "right", "yaw_left", "yaw_right"},
         )
         self.assertEqual(manual.choice_buttons["walk"].text(), "前进")
 
@@ -149,14 +160,16 @@ class WindowTests(unittest.TestCase):
         window = self.window
         self.assertFalse(hasattr(window, "connect_btn"))
         self.assertIn("thermal", window.navigator)
+        self.assertFalse(window.navigator["thermal"].isHidden())
         self.assertEqual(window.navigator["thermal"].text(), "能量测试管理平台")
         self.assertIn("机器狗", window.dog_capture_btn.text())
         self.assertIn("UT3200", window.ut3200_capture_btn.text())
         self.assertIn("IRCam", window.ircam_capture_btn.text())
         window.go_to("thermal")
         self.assertEqual(window.path.text(), "能量测试管理平台")
-        self.assertIsNotNone(window.thermal_monitor)
-        self.assertTrue(window.thermal_monitor.udp_button.isHidden())
+        if start.API_NAME == "PySide6":
+            self.assertIsNotNone(window.thermal_monitor)
+            self.assertTrue(window.thermal_monitor.udp_button.isHidden())
         self.assertEqual(window.overview.metrics[0].text(), "—")
 
     def test_temperature_and_status_follow_the_sd1_fields(self):
@@ -165,7 +178,7 @@ class WindowTests(unittest.TestCase):
         headers = [window.telemetry.table.horizontalHeaderItem(i).text()
                    for i in range(window.telemetry.table.columnCount())]
         self.assertEqual(headers, ["关节", "温度 °C", "扭矩 N·m", "电流 A", "角度 rad", "角速度 rad/s"])
-        self.assertEqual(window.telemetry.table.rowCount(), 8)
+        self.assertEqual(window.telemetry.table.rowCount(), 16)
         self.assertTrue(all(item == "—" for item in (
             window.telemetry.table.item(0, 1).text(), window.overview.metrics[1].text(),
             window.overview.metrics[2].text(), window.inspector.speed.text(),
@@ -177,7 +190,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window.overview.table.columnCount(), 6)
         self.assertEqual(set(window.inspector.signals), {"action", "phase", "velocity", "attitude", "fault"})
         self.assertEqual(window.inspector.signals["action"].text(), "—")
-        self.assertEqual(window.manual.robot.motor_overlay.selector.count(), 8)
+        self.assertEqual(window.manual.robot.motor_overlay.selector.count(), 16)
 
     def test_case_editor_offers_only_confirmed_sd1_actions(self):
         page = self.window.tests
@@ -220,6 +233,60 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(journal.query("执行", "本次会话记录"), [])
         self.assertEqual(self.open_window().inspector.log.count(), 0)
 
+    def test_sd1_feedback_updates_telemetry_without_changing_command_transport(self):
+        import socket
+        from time import monotonic as clock
+
+        window = start.MainWindow(self.path)
+        window.session.timer.stop()
+        window.show()
+        self.app.processEvents()
+        self.addCleanup(self.dispose, window)
+        self.assertIsInstance(window.session.transport, start.DisconnectedTransport)
+        self.assertIsNotNone(window.session.feedback)
+        self.assertEqual(window.session.feedback.bound_port, window.session.feedback_port)
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sender.close)
+        sender.sendto(
+            b"SD1,T,1,1000,cruise,executing,0.30,0.00,0.00,0.10,0.20,0.30,0",
+            ("127.0.0.1", window.session.feedback.bound_port),
+        )
+        sender.sendto(
+            b"SD1,J,2,1000,FL_hip_joint,1.2,36.5,0.4,0.40,-0.10",
+            ("127.0.0.1", window.session.feedback.bound_port),
+        )
+        deadline = clock() + 1.0
+        state = None
+        while clock() < deadline:
+            sampled = window.session.feedback.poll(self.now)
+            if sampled is not None and any(motor.joint == "FL_hip_joint" for motor in sampled.motors):
+                state = sampled
+                break
+            self.app.processEvents()
+        window.session.now = self.now
+        state = window.session.state if state is not None else None
+        self.assertIsNotNone(state)
+        window.go_to("telemetry")
+        self.app.processEvents()
+        self.assertNotEqual(window.telemetry.source.text(), "等待 SD1 周期帧")
+        self.assertAlmostEqual(state.attitude[0], 5.7, places=1)
+        self.assertEqual(window.telemetry.table.item(0, 4).text(), "0.400")
+        view = window.overview.robot
+        self.assertEqual(view.motor_samples[0].angle, 0.4)
+        self.assertIn("36.5", view.motor_overlay.readings.text())
+        self.assertIn("1.2", view.motor_overlay.readings.text())
+        self.assertIn("0.4 rad", view.motor_overlay.readings.text())
+        from unittest.mock import patch
+        with patch.object(window, "_thermal_readings", return_value=[
+            {"id": "fl_hip_winding_temp", "value": "41.2", "device": "四足机器狗"},
+            {"id": "fl_hip_casing_temp", "value": "32.3", "device": "四足机器狗"},
+            {"id": "fl_hip_current", "value": "2.5", "device": "四足机器狗"},
+        ]), patch.object(window.overview, "update_device"):
+            window._refresh()
+        self.assertIn("41.2", view.motor_overlay.readings.text())
+        self.assertIn("32.3", view.motor_overlay.readings.text())
+        self.assertIn("2.5", view.motor_overlay.readings.text())
+
     def test_console_starts_disconnected_until_the_robot_is_connected(self):
         window = start.MainWindow(self.path)
         window.session.timer.stop()
@@ -227,15 +294,17 @@ class WindowTests(unittest.TestCase):
         self.app.processEvents()
         self.addCleanup(self.dispose, window)
         self.assertIsInstance(window.session.transport, start.DisconnectedTransport)
-        self.assertIsNotNone(window.thermal_monitor)
+        if start.API_NAME == "PySide6":
+            self.assertIsNotNone(window.thermal_monitor)
         window.emergency_btn.click()
         self.assertTrue(window.session.runner.emergency_latched)
         self.assertTrue(window.reset_stop_btn.isEnabled())
         with patch("start.ask", return_value=True):
             window.reset_stop_btn.click()
         self.assertFalse(window.session.runner.emergency_latched)
-        self.assertEqual(window.footer_link.text().split("/")[0].strip(), "未连接")
         window.go_to("robot")
+        self.assertIsNotNone(window.session.feedback)
+        self.assertIn(":8090", window.manual.feedback_listen.text())
         window.manual.choice_buttons["stand"].click()
         window.manual.send.click()
         self.assertEqual(window.session.last_signal["signal"], "StandUp")

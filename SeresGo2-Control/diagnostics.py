@@ -71,7 +71,7 @@ class TelemetryPage(W.QWidget):
         layout.addWidget(self.motor_note)
         self.table = table(("关节", "温度 °C", "扭矩 N·m", "电流 A", "角度 rad", "角速度 rad/s"))
         self.table.horizontalHeader().setSectionResizeMode(0, W.QHeaderView.ResizeToContents)
-        self.table.setMinimumHeight(340)
+        self.table.setMinimumHeight(520)
         layout.addWidget(self.table)
         root.addWidget(joints)
         root.addStretch(1)

@@ -14,6 +14,8 @@ from motion_control import CONFIRMED_GO2_MODES, GO2_ACTIONS, MotorFeedback, Robo
 
 SDK_JOINTS = tuple(f"{leg}_{axis}_joint" for leg in ("FR", "FL", "RR", "RL")
                    for axis in ("hip", "thigh", "calf"))
+# Go2-W adds four wheel motors after the twelve leg joints.
+SDK_WHEEL_JOINTS = tuple(f"{leg}_foot_joint" for leg in ("FR", "FL", "RR", "RL"))
 SDK_MODES = {0: "idle", 2: "pose", 3: "walk", 6: "lock",
              **{code: mode for mode, code in CONFIRMED_GO2_MODES.items()}}
 MAX_GO2_SPEED = 0.5
@@ -71,7 +73,7 @@ def numeric(fields, count):
 
 
 class SDKTransport:
-    label = "赛力斯机器狗"
+    label = "Unitree Go2-W"
     provides_motion_feedback = True
 
     def __init__(self, argv, control=False):
@@ -355,10 +357,11 @@ class SDKTransport:
 
     @staticmethod
     def _parse_low(payload, now):
-        soc, voltage, current, *values = numeric(payload, 63)
+        joints = SDK_JOINTS + SDK_WHEEL_JOINTS if len(payload) == 83 else SDK_JOINTS
+        soc, voltage, current, *values = numeric(payload, 3 + 5 * len(joints))
         battery = (soc if 0 <= soc <= 100 else None, voltage, current)
         motors = []
-        for index, joint in enumerate(SDK_JOINTS):
+        for index, joint in enumerate(joints):
             temperature, torque, angle, rate, lost = values[5 * index:5 * index + 5]
             motors.append(MotorFeedback(joint, now, temperature, torque, None,
                                         "网关低层反馈 · 温度测点未标注",

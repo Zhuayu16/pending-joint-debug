@@ -1,219 +1,171 @@
 <div align="center">
 
-<img src="SeresGo2-Control/assets/seres-logo.png" alt="SERES" width="110" />
+<img src="SeresGo2-Control/assets/seres-logo.png" width="106" alt="SERES" />
 
 # 四足机器狗能量测试管理平台
 
-**SERES GO2 / Windows 控制与热管理工作站**
+**Unitree Go2-W · Motion Control & Thermal Test Workstation**
 
-[![UI version](https://img.shields.io/badge/UI-ui0.6-5C94FA?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6)
-[![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6)
-[![Python](https://img.shields.io/badge/Python-3.12-3675A9?style=flat-square)](#从源码运行)
-[![Qt](https://img.shields.io/badge/GUI-PySide6-41CD52?style=flat-square)](#软件架构)
-[![Release](https://img.shields.io/badge/Release-联合调试-orange?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6)
+[![Release](https://img.shields.io/badge/Release-ui.14-356DCC?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
+[![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square)](#源码运行)
+[![Qt](https://img.shields.io/badge/UI-PySide6-41CD52?style=flat-square)](#源码运行)
+[![Tests](https://img.shields.io/badge/Tests-64%20passed-25855B?style=flat-square)](#验证状态)
 
-**[下载 Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/download/ui0.6/SeresGo2-Control-ui0.6.exe)** ·
-[快速开始](#快速开始) · [接口说明](#接口说明) · [源码运行](#从源码运行)
+**[下载 Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/download/ui.14/SeresGo2-Control-ui.14.exe)**　·　**[Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md)**　·　[接口定义](#通信接口)　·　[源码运行](#源码运行)
 
 </div>
 
-![ui0.6 设备总览](docs/images/ui06-overview.png)
+![ui.14 设备总览](docs/images/ui14-overview.png)
 
-> **ui0.6 联合调试版**
->
-> 面向机器狗能量与热管理试验，集中提供运动控制命令、测量数据采集、趋势分析、三维模型、测试用例管理和运行记录。实际运动执行及反馈接口仍需与设备控制端完成联合调试。
+面向轮足机器狗能量与热管理测试的 Windows 上位机。集成运动工况配置、设备姿态和关节反馈、热管理测量、趋势曲线、红外热成像、运行日志和 CSV 数据记录。Windows 与 Ubuntu 仿真或设备控制端可通过同一局域网完成联合调试。
 
-## 版本与下载
+## ui.14 更新内容
 
-| 版本 | 分支 | 发行包 | 用途 |
-|---|---|---|---|
-| **ui0.6** | [ui0.6](https://github.com/Zhuayu16/pending-joint-debug/tree/ui0.6) | [ui0.6 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) | 新界面与 48 路机器狗测点联合调试 |
-| 0.1.11 | [main](https://github.com/Zhuayu16/pending-joint-debug/tree/main) | [v0.1.11 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/v0.1.11) | 既有联调版本 |
-
-两个版本具有各自的应用数据目录。ui0.6 在 Windows 当前用户目录中使用 `SERES-Go2/ControlDesk-ui0.6` 保存配置、用例及 CSV。
-
-## 功能概览
-
-| 工作区 | 主要能力 |
+| 模块 | 功能 |
 |---|---|
-| **设备总览** | 绕组温度、壳体温度、电流、UT3200 通道趋势、有效读数及三维姿态 |
-| **实时遥测** | 速度、姿态、状态、电源及关节反馈显示入口 |
-| **运动控制** | 直立、待机、前进、快走、后退、横移、原地转向和自定义速度指令 |
-| **测试管理** | 15 个预设工况，支持步骤编辑、速度和计划时间设置、循环及用例持久化 |
-| **能量测试管理** | 48 个机器狗测点、8 路 UT3200、PRE203 热像视频、曲线筛选和 CSV |
-| **运行日志** | 记录会话、命令报文、结果与异常，支持筛选和 CSV 导出 |
-| **全局控制** | 全局停止、软件急停、主题切换与中英界面切换 |
+| **三维模型** | 宇树官方 Go2-W URDF、原始网格、16 关节、旋转 / 滚转 / 缩放、关节拾取 |
+| **反馈监测** | 机身 R/P/Y、速度、关节角、角速度、温度、扭矩、电流及有效关节数 |
+| **运动控制** | 站立、趴下、待机、恢复、方向速度、停止、软件急停及组合工况管理 |
+| **热管理** | 四腿 48 个测点、UT3200+ 八路采集、曲线分组、RTSP 热像及 CSV |
+| **工程界面** | 深浅主题、中英文切换、设备状态与执行记录 |
 
-## 界面展示
+### 界面预览
 
-### 能量测试管理平台
+<table>
+<tr>
+<td width="50%"><img src="docs/images/ui14-robot.png" alt="运动控制" /><br/><b>运动控制</b></td>
+<td width="50%"><img src="docs/images/ui14-tests.png" alt="测试管理" /><br/><b>测试管理</b></td>
+</tr>
+</table>
 
-![ui0.6 热管理仪表台](docs/images/ui06-thermal.png)
+![Go2-W 十六关节反馈](docs/images/go2w-feedback-preview.png)
 
-- 四条腿分别组织髋、大腿、膝及轮毂电机的绕组温度、壳体温度与电流。
-- UT3200 八通道独立显示，并统计有效读数。
-- 趋势按腿位或 UT3200 切换，支持搜索测点、自定义曲线及 1 / 5 / 10 / 60 分钟时间窗。
-- 独立曲线图例、热像视频和设备状态区支持在同一页面观察。
+*Go2-W 模型及 16 路回环反馈测试画面。示例读数来自联调测试数据。*
 
-<details>
-<summary><strong>运动控制与测试管理</strong></summary>
+![热管理测量与趋势](docs/images/ui14-thermal.png)
 
-![运动控制](docs/images/ui06-robot.png)
-
-![测试管理](docs/images/ui06-tests.png)
-
-</details>
-
-<details>
-<summary><strong>浅色模式</strong></summary>
-
-![浅色热管理界面](docs/images/ui06-thermal-light.png)
-
-</details>
+*热管理界面在设备未采集时显示空值，采集后按实际信号更新。*
 
 ## 快速开始
 
-1. 从 [ui0.6 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) 下载 `SeresGo2-Control-ui0.6.exe`。
-2. 在 Windows x64 上双击运行。该发行包为单文件应用。
-3. 点击顶部「机器狗开始采集」「UT3200开始采集」或「IRCam开始采集」，依实际设备配置启用对应通道。
-4. 进入「机器狗控制 → 运动控制」，填写对方控制程序 IP 和端口，选择动作并查看待发报文。
-5. 结合接收端日志进行命令、参数、状态回执和执行时序核对。
-6. 在能量测试管理界面开启 CSV 记录，按计划进行数据采集。
+1. 在 [ui.14 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14) 下载 `SeresGo2-Control-ui.14.exe` 并运行。
+2. Windows 与 Ubuntu / 设备加入同一路由器，确认局域网 IPv4 互通。将 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) 交给 Ubuntu 端工程师或 AI，实现实际控制器对接。
+3. 打开 **机器狗控制 → 运动控制**，填写对方地址、指令端口 8091、反馈端口 8090。单步选择直立和运动工况，发送后观察真实反馈。
+4. 如需要热管理数据，开启机器狗采集、UT3200 或 IRCam；在能量测试管理平台查看信号、曲线及 CSV 记录。
 
-所有示例截图均为未连接设备的实际程序界面。数据缺测时显示 `—`。
+软件急停发送 Damp 并锁定本地运动操作，设备端实际停止状态需通过反馈确认。Windows 当前控制报文为一次性 UDP 文本，接收端负责运动时序、刷新和失联停止。
 
-## 接口说明
-
-以下为 ui0.6 默认 UDP 对接路径的实际约定，可供控制端开发人员实现接收与映射。
-
-### 上位机发送控制命令
-
-| 项目 | 约定 |
-|---|---|
-| 方向 | 上位机 → 赛力斯控制端 |
-| 传输 | IPv4 UDP，默认目标端口 **8091**（可配置） |
-| 编码 | UTF-8，英文逗号分隔，每条命令独占一个数据报 |
-| 接口标识 | `UNITREE-SPORT` |
-| 控制函数 | `StandUp`、`BalanceStand`、`Move`、`StopMove`、`Damp` |
-
-```text
-StandUp
-Move,0.30,0.00,0.00
-Move,-0.25,0.00,0.00
-StopMove
-Damp
-```
-
-命令名及三轴速度参数参考 Unitree SportClient。接收端需要将 UDP 文本映射到对应控制函数。
-
-| 参数 | 单位 | 本程序采用的约定 |
-|---|---|---|
-| `vx` | m/s | 正向前，负向后 |
-| `vy` | m/s | 正向左，负向右 |
-| `vyaw` | rad/s | 正向左转，负向右转 |
-
-默认发送路径的报文不包含旧版帧头、序号或持续时间字段。组合工况按步骤及循环次数连续发送，设备端执行时序、实机速度限制、受理回执和停稳确认留待联合调试。软件急停发送 Damp 并锁定本机运动操作。
-
-### 上位机接收测量信号
-
-| 数据 | 接入方式 | 配置 |
-|---|---|---|
-| 机器狗温度与电流 | UDP | 本机监听 `0.0.0.0:8080`，48 个逗号分隔数值字段 |
-| UT3200+ | 串口 | 9600 8N1，`FETCH?` 查询 8 通道 |
-| PRE203 | RTSP | 热像视频，通过 IRCam 设置配置地址 |
-
-机器狗 UDP 测点按以下下标排列。
-
-| 位置 | 字段下标 | 每条腿的排列 |
-|---|---:|---|
-| 左前腿 | 0–11 | 髋、大腿、膝、轮毂电机 |
-| 右前腿 | 12–23 | 每个电机依次为绕组温度、壳体温度、电流 |
-| 左后腿 | 24–35 | 同上 |
-| 右后腿 | 36–47 | 同上 |
-
-字段单位依次为 °C、°C、A。完整顺序、信号 ID、启用状态及显示格式见 [signals_config.json](SeresGo2-Control/saidog/signals_config.json)。已配置的 48 路测点与实际可供回传的数据范围需在设备端核对；速度、姿态、力矩和动作反馈需要独立对接。
-
-## 软件架构
+## 通信接口
 
 ```mermaid
 flowchart LR
-    UI["PySide6 工作区"] --> CTRL["工况与运动控制"]
-    CTRL --> ENC["命令映射与编码"]
-    ENC --> UDP["UDP 8091 控制端"]
-    DOG["UDP 8080 测量数据"] --> HUB["线程安全 DataHub"]
-    UT["UT3200 串口"] --> HUB
-    CAM["PRE203 RTSP"] --> VIDEO["热像视频"]
-    HUB --> DASH["读数与趋势"]
-    HUB --> CSV["CSV 记录"]
-    DASH --> UI
-    VIDEO --> UI
-    CTRL --> LOG["会话日志"]
-    HUB --> LOG
+    subgraph W["Windows · SERES ui.14"]
+        A["运动控制 / 测试管理"]
+        B["SD1 遥测 / Go2-W URDF"]
+        C["热管理 / 曲线 / CSV"]
+    end
+    subgraph U["Ubuntu · 仿真或设备端"]
+        D["UDP 命令桥接"]
+        E["Go2-W 运动控制器"]
+        F["仿真或设备状态"]
+        D --> E
+        E --> F
+    end
+    A -->|"UDP 8091"| D
+    F -->|"UDP 8090 · T / J / P"| B
+    F -->|"UDP 8080 · 48 fields"| C
+    G["UT3200+"] -->|"Serial 9600 · 8N1"| C
+    H["IRCam"] -->|"RTSP"| C
 ```
 
-| 层级 | 模块 |
+| 数据方向 | 端口 | 格式 |
+|---|---:|---|
+| 上位机发送 | UDP 8091（目标） | UTF-8 逗号分隔控制命令 |
+| 上位机接收 | UDP 8090（本机） | SD1 周期状态 T、具名电机关节 J、电源 P |
+| 上位机接收 | UDP 8080（本机） | 48 项逗号分隔热管理测量 |
+| 外部测量 | 串口 / RTSP | UT3200+ FETCH?、热成像视频 |
+
+### 运动命令
+
+| 功能 | 报文示例 |
 |---|---|
-| UI | PySide6 / QtPy，Matplotlib 趋势图，OpenGL 与兼容模型渲染 |
-| 业务 | 工况编辑、控制会话、命令编码、日志、设备状态 |
-| 数据 | SaiDog DataHub、采样缓存、温度报警、CSV |
-| HAL | Python socket、pySerial、OpenCV FFmpeg RTSP |
+| 直立 / 趴下 / 待机 | `StandUp` / `StandDown` / `BalanceStand` |
+| 恢复站立 | `RecoveryStand` |
+| 轮式 / 足式辅助 | `SwitchGait,0` / `SwitchGait,1`（桥接约定） |
+| 前进 / 后退 | `Move,0.30,0.00,0.00` / `Move,-0.25,0.00,0.00` |
+| 左移 / 左转 | `Move,0.00,0.20,0.00` / `Move,0.00,0.00,0.30` |
+| 停止 / 急停 | `StopMove` / `Damp` |
 
-## 从源码运行
+Move 的三个参数依次为机体前向速度 m/s、横向速度 m/s、偏航角速度 rad/s。实际 Go2-W 后端按能力映射。SwitchGait 参数为联合调试约定，需接收端确认。
 
-建议使用 Python 3.12 x64。PowerShell 中执行：
-
-```powershell
-git clone --branch ui0.6 --single-branch https://github.com/Zhuayu16/pending-joint-debug.git
-Set-Location pending-joint-debug
-python -m pip install -r .\SeresGo2-Control\requirements.txt
-$env:QT_API = 'pyside6'
-python .\SeresGo2-Control\start.py
-```
-
-### 测试
-
-```powershell
-$env:QT_API = 'pyside6'
-Push-Location .\SeresGo2-Control
-python -m unittest discover -s tests -v
-Pop-Location
-```
-
-### Windows EXE 构建
-
-```powershell
-python -m pip install PyInstaller Pillow
-$env:QT_API = 'pyside6'
-python -m PyInstaller --noconfirm .\SeresGo2-Control\SeresGo2-Control.spec
-```
-
-输出文件 `dist\SeresGo2-Control-ui0.6.exe`。
-
-## 项目结构
+### 反馈帧
 
 ```text
-SeresGo2-Control/
-├── start.py                 # 主窗口、控制会话、发送入口
-├── pages.py                 # 设备总览、运动控制、测试管理
-├── control_signals.py       # 当前命令映射及文本报文
-├── motion_control.py        # 工况、步骤、执行状态
-├── appearance.py            # 深浅主题和界面控件
-├── graphics.py              # 三维模型与图表
-├── saidog/
-│   ├── signals_config.json  # 48 路机器狗测点及外设配置
-│   ├── HAL_*.py             # UDP、串口、视频及采集管理
-│   ├── BLL_datahub_v.py     # 数据中心、报警和存储
-│   └── UI_main.py           # 热管理界面
-├── tests/                   # 功能与异常路径测试
-└── SeresGo2-Control.spec    # Windows 打包配置
+SD1,T,1,1000,cruise,executing,0.30,0,0,0,0,0,0
+SD1,J,2,1000,FL_hip_joint,1.2,36.5,0.4,0.40,-0.10
+SD1,P,3,1000,29.0,2.1,85
 ```
 
-进一步的接口细节见 [开发与对接说明](SeresGo2-Control/README.md)。
+T 提供动作、阶段、速度、机身姿态与故障码。J 提供关节名称、力矩、温度、电流、角度和角速度。角和角速度使用 rad、rad/s。热管理按 FL、FR、RL、RR 四腿，每腿髋、大腿、膝、轮毂，每电机绕组温度、壳体温度、电流排序。
 
-## 版本进度
+完整字段、探测与联调流程参见 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) 和 [开发接口说明](SeresGo2-Control/README.md)。
 
-ui0.6 已完成界面重构、源码回归测试及 Windows EXE 启动验证。真机动作映射、执行时序、设备侧停稳和完整运动反馈待联合调试。
+## 软件架构
 
-## 项目参考
+| 层级 | 文件 / 模块 |
+|---|---|
+| 主界面与任务管理 | `start.py`、`pages.py`、`motion_control.py` |
+| 控制与遥测适配 | `control_signals.py`、`seres_udp.py`、`sdk_transport.py` |
+| URDF 与渲染 | `go2_model.py`、`go2_render.py`、`graphics.py`、`motor_overlay.py` |
+| 热管理业务与 HAL | `saidog/BLL_datahub_v.py`、`saidog/HAL_*.py`、`saidog/UI_main.py` |
+| Linux SDK 网关 | `bridge/main.cpp`、`bridge/CMakeLists.txt` |
+| 模型及资源 | `go2w_description.urdf`、`go2w_src/dae/`、`SeresGo2-Control/assets/go2w/` |
 
-热管理模块基于 [SaiDog](https://github.com/ZAGERTECH/SaiDog) 集成。界面设计参考 [Liquid Glass Design Spec](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 与 [QuotaView](https://github.com/Duoasa/QuotaView)，采用独立 Qt 实现。Go2 网格许可见 [LICENSE](SeresGo2-Control/assets/go2/LICENSE)。
+## 源码运行
+
+Windows · Python 3.12（建议独立 venv 或已有兼容 Conda 环境）。
+
+```powershell
+git clone --branch ui.14 https://github.com/Zhuayu16/pending-joint-debug.git
+Set-Location pending-joint-debug/SeresGo2-Control
+python -m pip install -r requirements.txt
+$env:QT_API = 'pyside6'
+python start.py
+```
+
+构建单文件 EXE。
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui14 SeresGo2-Control.spec
+```
+
+当前 Go2-W 原始 DAE/STL 来自 [unitree_ros/go2w_description](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2w_description)。模型资源及许可证随源码一起提供。资源生成需要 pycollada、trimesh 和 fast-simplification。
+
+## 验证状态
+
+- 64 项源码自动化测试通过，涵盖运动流程、UDP、热采集、窗口与 URDF 运动学。
+- 16 个 SD1 关节通过 UDP 回环接收及高清 OpenGL 渲染验证。
+- EXE 中的 Go2-W URDF、网格、信号配置与源码哈希一致。
+- 真实 Go2-W 固件控制、网关轮毂索引、热测量及 Windows—Ubuntu 跨机闭环仍需实际联调。SDK 网关 C++ 修改需在目标 Ubuntu 构建验证。
+- 当前默认 UDP 组合工况批量发包，持续时间和动作完成时序需与设备端协商。
+
+## 版本记录
+
+| 版本 | 分支 | 发行包 |
+|---|---|---|
+| **ui.14** | [ui.14](https://github.com/Zhuayu16/pending-joint-debug/tree/ui.14) | [Go2-W 联合调试版](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14) |
+| ui0.6 | [ui0.6](https://github.com/Zhuayu16/pending-joint-debug/tree/ui0.6) | [热管理联合调试版](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) |
+| 0.1.11 | [main](https://github.com/Zhuayu16/pending-joint-debug/tree/main) | [既有版本](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/v0.1.11) |
+
+## 参考项目
+
+- [Unitree SDK2](https://github.com/unitreerobotics/unitree_sdk2)
+- [Unitree ROS / Go2-W URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2w_description)
+- [SaiDog 热管理协作项目](https://github.com/ZAGERTECH/SaiDog)
+- [Liquid Glass Design Spec](https://github.com/Duoasa/Liquid-Glass-Design-Spec) · [QuotaView](https://github.com/Duoasa/QuotaView)
+
+---
+
+<div align="center"><sub>SERES · 四足机器狗能量测试管理平台 · ui.14 联合调试</sub></div>

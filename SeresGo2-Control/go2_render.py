@@ -1,4 +1,4 @@
-"""Render the original Go2 mesh with Qt's OpenGL context and a depth buffer."""
+"""Render the Go2-W mesh with Qt's OpenGL context and a depth buffer."""
 
 from functools import lru_cache
 from zipfile import BadZipFile

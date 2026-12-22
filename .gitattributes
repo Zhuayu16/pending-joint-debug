@@ -1,0 +1,3 @@
+# Preserve original vendor model bytes in every checkout.
+/go2w_description.urdf -text whitespace=-blank-at-eol
+/go2w_src/dae/** -text

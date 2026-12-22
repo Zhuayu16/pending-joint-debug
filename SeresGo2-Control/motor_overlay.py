@@ -7,15 +7,13 @@ from qtpy import QtWidgets as W
 
 from localization import display
 from motion_control import MOTOR_NAMES, Runner
-from seres_udp import PROTOCOL_JOINTS, READING_SOURCE
+from seres_udp import PROTOCOL_JOINTS
 
 
 def motor_status(state, sample):
-    if state is None:
-        return "设备离线"
     if sample is None:
-        return "暂无电机数据"
-    if state.received_at - sample.received_at > Runner.SIGNAL_TIMEOUT:
+        return "暂无电机数据" if state is not None else "等待关节反馈 · UDP 8090"
+    if state is not None and state.received_at - sample.received_at > Runner.SIGNAL_TIMEOUT:
         return "电机数据已过期"
     return ""
 
@@ -24,6 +22,11 @@ def motor_value(value, unit, status):
     if status or value is None:
         return "—"
     return f"{value:.1f} {unit}"
+
+
+def thermal_fields(values, joint):
+    prefix = joint.lower().removesuffix("_joint").replace("_calf", "_knee").replace("_foot", "_wheel")
+    return tuple(values.get(f"{prefix}_{name}") for name in ("winding_temp", "casing_temp", "current"))
 
 
 class MotorOverlay(W.QFrame):
@@ -71,16 +74,25 @@ class MotorOverlay(W.QFrame):
 
     def refresh(self):
         state = self.view.state
-        sample = next((item for item in state.motors
-                       if item.joint == self.joint and item.source == READING_SOURCE), None) if state else None
+        sample = next((item for item in self.view.motor_samples if item.joint == self.joint), None)
         status = motor_status(state, sample)
         temperature = motor_value(sample.temperature if sample else None, "°C", status)
         torque = motor_value(sample.torque if sample else None, "N·m", status)
         current = motor_value(sample.current if sample else None, "A", status)
-        self.readings.setText(f"电机温度   {temperature}\n电机扭矩   {torque}\n电机电流   {current}")
-        self.status.setText(status or sample.source)
+        angle = motor_value(sample.angle if sample else None, "rad", status)
+        rate = motor_value(sample.angular_velocity if sample else None, "rad/s", status)
+        lines = [f"关节角度   {angle}", f"关节角速度   {rate}", f"电机温度   {temperature}",
+                 f"电机扭矩   {torque}", f"电机电流   {current}"]
+        winding, casing, thermal_current = thermal_fields(self.view.thermal_values, self.joint)
+        if any(value is not None for value in (winding, casing, thermal_current)):
+            lines.extend((f"绕组温度   {motor_value(winding, '°C', '')}",
+                          f"壳体温度   {motor_value(casing, '°C', '')}",
+                          f"采集电流   {motor_value(thermal_current, 'A', '')}"))
+        self.readings.setText("\n".join(lines))
+        self.status.setText((status or sample.source) +
+                            ("\n热管理 UDP 8080" if len(lines) > 5 else ""))
         self.status.setToolTip(self.joint if sample is None else f"{self.joint}\n{sample.source}")
-        self.readings.setMinimumHeight(self.readings.fontMetrics().lineSpacing() * 3 + 4)
+        self.readings.setMinimumHeight(self.readings.fontMetrics().lineSpacing() * len(lines) + 4)
         self.layout().invalidate()
         self.layout().activate()
         self.setFixedHeight(self.layout().sizeHint().height())
@@ -103,8 +115,7 @@ class MotorOverlay(W.QFrame):
         font.setPointSizeF(8)
         painter.setFont(font)
         metrics = G.QFontMetricsF(font)
-        samples = {sample.joint: sample for sample in self.view.state.motors
-                   if sample.source == READING_SOURCE} if self.view.state else {}
+        samples = {sample.joint: sample for sample in self.view.motor_samples}
         ordered = sorted(range(len(joints)), key=lambda i: (joints[i].name == self.joint, depth[i]))
         for i in ordered:
             x, y = screen[i]
@@ -123,6 +134,10 @@ class MotorOverlay(W.QFrame):
                 status = motor_status(self.view.state, sample)
                 temperature = motor_value(sample.temperature if sample else None, "°C", status)
                 torque = motor_value(sample.torque if sample else None, "N·m", status)
+                if temperature == "—":
+                    winding, _, _ = thermal_fields(self.view.thermal_values, name)
+                    if winding is not None:
+                        temperature = motor_value(winding, "°C", "") + " (绕组)"
                 axis = display(MOTOR_NAMES[name].split(" · ")[1], getattr(self.window(), "_ui_language", "zh"))
                 text = f"{name[:2]} · {axis}  {temperature}  /  {torque}"
                 width = metrics.horizontalAdvance(text) + 14

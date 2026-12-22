@@ -8,7 +8,7 @@ from qtpy import QtWidgets as W
 from appearance import PanelSplit, action, card, controls, text
 from graphics import BarChart, LineChart, RobotView
 from localization import display
-from control_signals import COMMAND_PORT, SIGNAL_NAMES, WALK_LABELS, interface_text, packet, signal_for_step
+from control_signals import COMMAND_PORT, SIGNAL_NAMES, THERMAL_PORT, WALK_LABELS, interface_text, packet, signal_for_step
 from motion_control import (
     GAIT_PRESETS, GAITS, GO2_ACTIONS, GO2_BOOLEAN_ACTIONS, GO2_SETTING_ACTIONS, MAX_DEMO_SPEED, MODES,
     PENDING_MODES, POSTURE_PRESETS, PRESETS, TURN_IN_PLACE, DisconnectedTransport, Scenario, Step,
@@ -18,6 +18,138 @@ from sdk_transport import ACROBATIC_MODES, MAX_GO2_SPEED, SDKTransport
 from seres_udp import (
     INTERFACE_GAITS, INTERFACE_MODES, SeresUdpTransport, interface_fields, interface_step_error,
 )
+
+
+ENDPOINT_HINT = (
+    "地址可留空，本机仍在反馈端口收 SD1。"
+    "发送和接收不是同一个端口：指令发往对方地址的指令端口（默认 8091），姿态从本机反馈端口收（默认 8090）。"
+    "8080 留给热管理。"
+)
+
+
+class EndpointBar(W.QWidget):
+    """Shared UDP endpoint: peer IP + command port for send, local feedback port for SD1 receive."""
+
+    def __init__(self, session, parent=None, packets=False):
+        super().__init__(parent)
+        self.session = session
+        self.packets = packets
+        self._loading = False
+        root = W.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        box, layout = card(spacing=6, margins=(12, 9, 12, 9))
+        layout.addWidget(text("UDP 控制信号", "section"))
+        self.control_host = W.QLineEdit(session.control_host)
+        self.control_host.setPlaceholderText("机器狗地址，例如 192.168.1.50，可留空")
+        self.control_port = W.QLineEdit(str(session.control_port or COMMAND_PORT))
+        self.control_port.setMaximumWidth(80)
+        self.feedback_port = W.QLineEdit(str(session.feedback_port or 8090))
+        self.feedback_port.setMaximumWidth(80)
+        self.control_host.editingFinished.connect(self.store)
+        self.control_port.editingFinished.connect(self.store)
+        self.feedback_port.editingFinished.connect(self.store)
+        self.control_host.textChanged.connect(self.refresh_targets)
+        self.control_port.textChanged.connect(self.refresh_targets)
+        self.feedback_port.textChanged.connect(self.refresh_targets)
+        layout.addLayout(controls(
+            text("对方地址"), self.control_host,
+            text("指令端口"), self.control_port,
+            text("反馈端口"), self.feedback_port,
+            None,
+        ))
+        self.destination = text("发送目标  —", "value")
+        self.feedback_listen = text("本机反馈  —", "value")
+        self.signal_name = text("待发信号  —", "accent")
+        self.signal_interface = text("接口  —", "muted")
+        self.signal_packet = text("待发报文  —", "value")
+        self.signal_status = text(ENDPOINT_HINT, "muted")
+        labels = [self.destination, self.feedback_listen]
+        if packets:
+            labels.extend((self.signal_name, self.signal_interface, self.signal_packet))
+        labels.append(self.signal_status)
+        if not packets:
+            self.signal_name.hide()
+            self.signal_interface.hide()
+            self.signal_packet.hide()
+        for label in labels:
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        root.addWidget(box)
+        self.refresh()
+
+    def _editing(self):
+        return any(widget.hasFocus() for widget in (self.control_host, self.control_port, self.feedback_port))
+
+    def load(self):
+        if self._editing():
+            self.refresh_targets()
+            return
+        self._loading = True
+        host = self.session.control_host
+        command_port = str(self.session.control_port or COMMAND_PORT)
+        feedback_port = str(self.session.feedback_port or 8090)
+        if self.control_host.text() != host:
+            self.control_host.setText(host)
+        if self.control_port.text() != command_port:
+            self.control_port.setText(command_port)
+        if self.feedback_port.text() != feedback_port:
+            self.feedback_port.setText(feedback_port)
+        self._loading = False
+        self.refresh_targets()
+
+    def store(self):
+        if self._loading:
+            return
+        self.session.control_host = self.control_host.text().strip()
+        try:
+            command_port = int(self.control_port.text().strip() or COMMAND_PORT)
+        except ValueError:
+            command_port = COMMAND_PORT
+        if command_port == THERMAL_PORT:
+            command_port = COMMAND_PORT
+            self.control_port.setText(str(command_port))
+        self.session.control_port = command_port
+        try:
+            self.session.listen_feedback(self.feedback_port.text().strip() or 8090)
+        except (ValueError, OSError) as exc:
+            self.feedback_port.setText(str(self.session.feedback_port or 8090))
+            warn(self, "反馈端口", str(exc))
+        self.refresh_targets()
+
+    def refresh_targets(self):
+        host = self.control_host.text().strip()
+        try:
+            port = int(self.control_port.text().strip() or COMMAND_PORT)
+        except ValueError:
+            port = COMMAND_PORT
+        target = f"{host}:{port}" if host else f"未填写地址:{port}（可先收反馈）"
+        self.destination.setText(f"发送目标  {target}")
+        feedback = self.session.feedback
+        if feedback is not None and feedback.bound_port:
+            listen = f"{feedback.listen_host}:{feedback.bound_port}"
+        else:
+            listen = f"未监听 · {self.session.feedback_port}"
+        self.feedback_listen.setText(f"本机反馈  {listen}")
+        self.signal_interface.setText(f"接口  {interface_text(host, port)}")
+        result = self.session.last_signal
+        if result:
+            sent = "已发送" if result.get("sent") else "未发送"
+            self.signal_status.setText(f"最近一次{sent}  {result['packet']}  ·  {result['detail']}")
+        else:
+            self.signal_status.setText(ENDPOINT_HINT)
+
+    def refresh(self, mapped=None):
+        self.refresh_targets()
+        if not self.packets:
+            return
+        if mapped is None:
+            self.signal_name.setText("待发信号  —")
+            self.signal_packet.setText("待发报文  —")
+            return
+        signal, fields = mapped
+        title = SIGNAL_NAMES.get(signal, signal)
+        self.signal_name.setText(f"待发信号  {signal}  ·  {title}")
+        self.signal_packet.setText(f"待发报文  {packet(signal, fields)}")
 
 
 def heading(title, subtitle):
@@ -280,29 +412,20 @@ class ManualPage(W.QWidget):
         self.send = action("发送指令", self._send, "primary")
         self.send.setMinimumWidth(110)
         title = W.QHBoxLayout()
-        title.addLayout(heading("机器狗控制", "控制指令走 UDP。选择工况后点击发送，面板显示信号名称和报文。"), 1)
+        title.addLayout(heading("机器狗控制", "一个 UDP 接口：对方地址发指令，本机在反馈端口收 SD1 姿态。地址可留空。"), 1)
         title.addWidget(self.send, 0, C.Qt.AlignTop)
         root.addLayout(title)
-        signal_box, signal_layout = card(spacing=6, margins=(12, 9, 12, 9))
-        signal_layout.addWidget(text("UDP 控制信号", "section"))
-        self.control_host = W.QLineEdit(self.session.control_host)
-        self.control_host.setPlaceholderText("机器狗地址，例如 192.168.1.50")
-        self.control_port = W.QLineEdit(str(self.session.control_port or COMMAND_PORT))
-        self.control_port.setMaximumWidth(80)
-        self.control_host.editingFinished.connect(self._store_endpoint)
-        self.control_port.editingFinished.connect(self._store_endpoint)
-        self.control_host.textChanged.connect(self._refresh_signal_panel)
-        self.control_port.textChanged.connect(self._refresh_signal_panel)
-        signal_layout.addLayout(controls(text("机器狗地址"), self.control_host, text("指令端口"), self.control_port, None))
-        self.destination = text("发送目标  —", "value")
-        self.signal_name = text("待发信号  —", "accent")
-        self.signal_interface = text("接口  —", "muted")
-        self.signal_packet = text("待发报文  —", "value")
-        self.signal_status = text("填写机器狗地址后发送。指令端口默认 8091，不使用热管理的 8080。持续时间填 0 表示一直执行，直到停止。", "muted")
-        for label in (self.destination, self.signal_name, self.signal_interface, self.signal_packet, self.signal_status):
-            label.setWordWrap(True)
-            signal_layout.addWidget(label)
-        root.addWidget(signal_box)
+        self.endpoint = EndpointBar(session, packets=True)
+        self.control_host = self.endpoint.control_host
+        self.control_port = self.endpoint.control_port
+        self.feedback_port = self.endpoint.feedback_port
+        self.destination = self.endpoint.destination
+        self.feedback_listen = self.endpoint.feedback_listen
+        self.signal_name = self.endpoint.signal_name
+        self.signal_interface = self.endpoint.signal_interface
+        self.signal_packet = self.endpoint.signal_packet
+        self.signal_status = self.endpoint.signal_status
+        root.addWidget(self.endpoint)
         box, layout = card(spacing=6, margins=(12, 9, 12, 9))
         layout.addWidget(text("目标工况", "section"))
         self.mode_tabs = W.QTabWidget()
@@ -310,8 +433,12 @@ class ManualPage(W.QWidget):
         self.mode_tabs.setUsesScrollButtons(True)
         common = (
             ("stand", "直立", "StandUp"),
-            ("walk", "前进", "Move"),
+            ("crouch", "趴下", "StandDown"),
             ("idle", "待机", "BalanceStand"),
+            ("recover", "恢复站立", "RecoveryStand"),
+            ("wheel", "轮式", "SwitchGait,0 · 桥接约定"),
+            ("limb", "足式辅助", "SwitchGait,1 · 桥接约定"),
+            ("walk", "前进", "Move"),
             ("custom", "自定义行走", "按所选方向发出 Move"),
         )
         walking = tuple((key, WALK_LABELS[key], "Move")
@@ -467,11 +594,7 @@ class ManualPage(W.QWidget):
         return isinstance(self.session.transport, DisconnectedTransport)
 
     def _store_endpoint(self):
-        self.session.control_host = self.control_host.text().strip()
-        try:
-            self.session.control_port = int(self.control_port.text().strip() or COMMAND_PORT)
-        except ValueError:
-            self.session.control_port = COMMAND_PORT
+        self.endpoint.store()
 
     def _limited(self, mode):
         return mode in GAIT_PRESETS or mode in POSTURE_PRESETS or mode == "custom" or self.limit.isChecked()
@@ -498,35 +621,20 @@ class ManualPage(W.QWidget):
             port = COMMAND_PORT
         return host, port
 
-    def _refresh_signal_panel(self):
-        host, port = self._endpoint()
-        target = f"{host}:{port}" if host else f"未填写地址:{port}"
-        self.destination.setText(f"发送目标  {target}")
-        self.signal_interface.setText(f"接口  {interface_text(host, port)}")
-        mapped = None
+    def _pending_mapping(self):
         try:
             mode = self._selected() if self.choice_buttons else None
         except StopIteration:
             mode = None
-        if mode and mode not in PENDING_MODES:
-            try:
-                mapped = signal_for_step(self._selected_step(), self._limited(mode))
-            except (ValueError, StopIteration):
-                mapped = None
-        if mapped is None:
-            self.signal_name.setText("待发信号  —")
-            self.signal_packet.setText("待发报文  —")
-        else:
-            signal, fields = mapped
-            title = SIGNAL_NAMES.get(signal, signal)
-            self.signal_name.setText(f"待发信号  {signal}  ·  {title}")
-            self.signal_packet.setText(f"待发报文  {packet(signal, fields)}")
-        result = self.session.last_signal
-        if result:
-            sent = "已发送" if result.get("sent") else "未发送"
-            self.signal_status.setText(f"最近一次{sent}  {result['packet']}  ·  {result['detail']}")
-        elif not host:
-            self.signal_status.setText("填写机器狗地址后发送。指令端口默认 8091，不使用热管理的 8080。持续时间填 0 表示一直执行，直到停止。")
+        if not mode or mode in PENDING_MODES:
+            return None
+        try:
+            return signal_for_step(self._selected_step(), self._limited(mode))
+        except (ValueError, StopIteration):
+            return None
+
+    def _refresh_signal_panel(self):
+        self.endpoint.refresh(self._pending_mapping())
 
     def _show_signal(self, result):
         self._refresh_signal_panel()
@@ -555,6 +663,10 @@ class ManualPage(W.QWidget):
                 self.session.switch_mode(step)
         except ValueError as exc:
             warn(self, "指令未发送", str(exc))
+
+    def showEvent(self, event):
+        self.endpoint.load()
+        super().showEvent(event)
 
     def refresh(self):
         runner = self.session.runner
@@ -671,7 +783,7 @@ class TestsPage(W.QWidget):
         root = W.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
-        root.addLayout(heading("测试管理", "步骤使用宇树 SportClient 信号：StandUp、BalanceStand 和 Move。运行时按步骤发出这些信号。"))
+        root.addLayout(heading("测试管理", "Unitree Go2-W · StandUp、StandDown、BalanceStand、Move；步态切换使用桥接约定。"))
 
         library, layout = card()
         self.cases = tuple(

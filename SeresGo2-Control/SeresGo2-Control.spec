@@ -2,6 +2,7 @@
 """Build the single-file Windows application with PyInstaller and PySide6."""
 
 import os
+from runpy import run_path
 from pathlib import Path
 
 app = Path(SPECPATH)
@@ -12,8 +13,9 @@ os.environ["QT_API"] = "pyside6"
 analysis = Analysis(
     [str(app / "start.py")],
     datas=[
-        (str(root / "go2_description.urdf"), "."),
-        (str(app / "assets"), "assets"),
+        (str(root / "go2w_description.urdf"), "."),
+        (str(app / "assets" / "go2w"), "assets/go2w"),
+        (str(app / "assets" / "seres-logo.png"), "assets"),
         (str(app / "saidog" / "signals_config.json"), "saidog"),
         (str(app / "saidog" / "robotdog.ico"), "saidog"),
         (str(app / "saidog" / "SignalConfigEditor.exe"), "saidog"),
@@ -31,7 +33,7 @@ exe = EXE(
     analysis.binaries,
     analysis.datas,
     [],
-    name="SeresGo2-Control-ui0.6",
+    name=f"SeresGo2-Control-{run_path(str(app / 'version.py'))['DISPLAY_VERSION']}",
     icon=str(app / "assets" / "seres-logo.png"),
     console=False,
     upx=False,
