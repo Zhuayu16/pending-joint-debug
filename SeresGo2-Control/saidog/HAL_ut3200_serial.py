@@ -19,6 +19,68 @@ CONFIG = {       # 串口通信参数与采集参数；所有时间值以秒为�
 }
 
 OPEN_CIRCUIT_VALUE = -100000  # 预留的开路标记值；当前采集流程未对它做过滤或转换
+def list_serial_ports():
+    """只枚举设备信息，不打开串口。"""
+    return list(serial.tools.list_ports.comports())
+
+
+def is_bluetooth(port):
+    identity = f"{getattr(port, 'hwid', '')} {port.description}".lower()
+    return any(key in identity for key in ("bthenum", "bthmodem", "bluetooth", "蓝牙"))
+
+
+_opening = set()
+_opening_lock = threading.Lock()
+
+
+def open_serial(device, attempt):
+    """驱动打开端口时可能忽略读写超时。迟到的句柄由打开线程回收。"""
+    options = {key: CONFIG[key] for key in ("baudrate", "bytesize", "parity", "stopbits",
+                                             "timeout", "write_timeout")}
+    with _opening_lock:
+        if device in _opening:
+            raise OSError(f"{device} 仍在等待驱动释放")
+        _opening.add(device)
+    finished = threading.Event()
+    result = {}
+    abandoned = threading.Event()
+
+    def worker():
+        try:
+            port = serial.Serial(port=device, **options)
+            with _opening_lock:
+                if not abandoned.is_set():
+                    result["port"] = port
+                    return
+            port.close()
+        except Exception as error:
+            result["error"] = error
+        finally:
+            with _opening_lock:
+                _opening.discard(device)
+            finished.set()
+
+    try:
+        threading.Thread(target=worker, name=f"ut3200-open-{device}", daemon=True).start()
+    except RuntimeError:
+        with _opening_lock:
+            _opening.discard(device)
+        raise
+    deadline = time.monotonic() + 2.0
+    while not finished.wait(0.05):
+        if (attempt and attempt.cancelled.is_set()) or time.monotonic() >= deadline:
+            with _opening_lock:
+                if "port" in result:
+                    return result["port"]
+                abandoned.set()
+            if attempt:
+                attempt.check()
+            raise TimeoutError(f"{device} 打开超时")
+    if "error" in result:
+        raise result["error"]
+    return result["port"]
+
+
 #自动查询设备,成功返回已打开的串口对象，失败时返回None
 def HAL_UT3200_FindDevice(attempt=None):
     """扫描串口并识别回复含 UT3208+ 的仪器；返回打开的 Serial 句柄，未找到返回 None。
@@ -27,7 +89,18 @@ def HAL_UT3200_FindDevice(attempt=None):
     """
     if attempt:
         attempt.check()
-    ports = serial.tools.list_ports.comports()  # 本机串口信息列表，元素含 device 路径与 description
+    ports = list_serial_ports()
+    selected = attempt.selected_port if attempt else ""
+    preferred = attempt.preferred_port if attempt else ""
+    if selected:
+        ports = [port for port in ports if port.device == selected]
+        if not ports:
+            raise RuntimeError(f"{selected} 已断开，请刷新串口列表")
+    else:
+        ports = [port for port in ports if not is_bluetooth(port)]
+        ports.sort(key=lambda port: port.device != preferred)
+    if attempt:
+        attempt.check()
     tries = []                                # 已试探的串口名称列表，如 ["COM3", "COM4"]
     if not ports:
        print("当前无COM口工作")
@@ -40,13 +113,7 @@ def HAL_UT3200_FindDevice(attempt=None):
         ser = None                            # 当前试探的 serial.Serial 句柄，打开前为 None
         device_found = False                  # 是否已匹配并将串口所有权交给调用方
         try:
-            ser = serial.Serial(port=p.device,                  #创建一个串口对象，打开电脑上的串口
-                            baudrate=CONFIG["baudrate"],
-                            bytesize=CONFIG["bytesize"],
-                            parity=CONFIG["parity"],
-                            stopbits=CONFIG["stopbits"],
-                            timeout=CONFIG["timeout"],
-                            write_timeout=CONFIG["write_timeout"])
+            ser = open_serial(p.device, attempt)
             if attempt:
                 attempt.serial = ser
                 attempt.check()
@@ -70,6 +137,8 @@ def HAL_UT3200_FindDevice(attempt=None):
         except Exception as error:
             if attempt:
                 attempt.check()
+            if selected:
+                raise RuntimeError(f"{selected} 打开或查询失败：{error}") from error
             print(f"串口 {p.device} 无法试探：{error}，跳过")
         finally:
         # 未成功交给调用者的串口，由本函数关闭
@@ -80,6 +149,8 @@ def HAL_UT3200_FindDevice(attempt=None):
                     ser.close()
                 except Exception as close_error:
                     print(f"[UT3200] 关闭试探串口失败：{close_error}")
+    if selected:
+        raise RuntimeError(f"{selected} 未返回 UT3208+ 识别信息")
     print(f'串口均已试探，无仪器应答。本次试探 {len(tries)} 个口: {", ".join(tries)}')
     return None
 
@@ -156,7 +227,9 @@ def HAL_UT3200_SetUpInstruments(ser, attempt=None):
                 "MEAS:RATE?", "MEAS:START on"):
         if attempt:
             attempt.check()
-        HAL_UT3200_Query(ser, cmd)
+        response = HAL_UT3200_Query(ser, cmd)
+        if cmd.endswith("?") and not response:
+            raise TimeoutError(f"仪器未响应 {cmd}")
     print("[OK] 仪器配置完成，开始采样。\n")
 
 #创建初始化设备函数

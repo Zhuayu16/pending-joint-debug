@@ -1,4 +1,4 @@
 """Independent UI experiment version."""
 
-APP_VERSION = "ui0.14"
-DISPLAY_VERSION = "ui.14"
+APP_VERSION = "ui.15"
+DISPLAY_VERSION = "ui.15"

@@ -1,18 +1,18 @@
-# ui.14 开发与接口说明
+# ui.15 开发与接口说明
 
-[项目首页](../README.md) · [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) · [Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
+[项目首页](../README.md) · [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.15.md)
 
 ## 运行入口与数据流
 
 - `start.py` 创建 Qt 主界面，ControlSession 每 100 ms 更新状态，运动页与设备总览共用同一个 RobotState。
-- `control_signals.py` 定义当前 UDP 文本报文和参数规则。运动控制及测试用例经 emit_control 向目标 IPv4/UDP 8091 发送。
+- `control_signals.py` 定义当前 UDP 文本报文和参数规则。运动控制及测试用例经 udp_schedule.py 向目标 IPv4/UDP 8091 发送。
 - `seres_udp.py` 的 Sd1Receiver 在本机 UDP 8090 接收 T、J、P。T 中的速度和姿态驱动机身，J 中的具名关节角驱动 URDF 正运动学。缺值保持空白，关节样本超过 1.5 s 失效。
 - `saidog/HAL_udp_receive.py` 接收 8080 CSV 并按信号配置写入数据中心；48 个热管理测点和 UT3200 八通道由 BLL 提供线程安全快照。模型悬浮信息分别显示 SD1 电机反馈和 UDP 8080 绕组/壳体温度、电流。
 - `sdk_transport.py` 与 Linux SDK 网关支持扩展的 16 电机低层遥测，兼容旧 12 电机帧。轮毂索引和设备固件返回仍须现场确认。
 
 ## 接口定义
 
-所有 UDP 数据报采用 UTF-8，逗号分隔。无值字段留空。运动命令发往 Ubuntu/设备 8091。默认 UDP 路径每次点击发送一包，测试用例按步骤批量发送，报文内不含时间。组合执行时序需要接收端协议支持。
+所有 UDP 数据报采用 UTF-8，逗号分隔。无值字段留空。运动命令发往 Ubuntu/设备 8091。原始动作报文不含时间。Windows 负责定时调度，约 100 ms 发送一次 HB，配套机载桥回复 HA。详见[机载接口说明](../docs/机载运动控制与电机反馈对接说明-ui.15.md)。
 
 | 程序接口 | 示例 |
 |---|---|
@@ -35,7 +35,7 @@ SD1,P,seq,t_ms,voltage,current,soc
 
 接收 8080：四条腿 FL、FR、RL、RR，每条腿髋、大腿、膝、轮毂，每个电机绕组温度、壳体温度、电流，共 48 个字段。位置与 `saidog/signals_config.json` 对齐。UT3200 8 路经串口 9600 8N1 轮询；IRCam 经 RTSP 取流。
 
-具体对接步骤、字段及测试报文见 [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md)。
+具体对接步骤、字段及测试报文见 [Ubuntu 联调任务书](../docs/Ubuntu端_Go2-W信号联调任务书_ui.15.md)。
 
 ## 模型资源
 
@@ -55,8 +55,9 @@ python -m pip install -r requirements.txt
 $env:QT_API='pyside6'
 python start.py
 python -m unittest discover -s tests
+python ../test_dog_udp_bridge.py
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui14 SeresGo2-Control.spec
+python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui15 SeresGo2-Control.spec
 ```
 
 Linux SDK 网关单独在 Ubuntu 构建，并提供实际 SDK2 路径：
@@ -66,6 +67,6 @@ cmake -S bridge -B build-bridge -DUNITREE_SDK2_DIR=/path/to/unitree_sdk2
 cmake --build build-bridge -j
 ```
 
-当前为联合调试版本。64 项自动化测试及 16 路实际 UDP 回环渲染通过。实际设备运动、组合时序和 SDK 网关构建/固件联调尚待现场验证。
+当前为联合调试版本。75 项自动化测试通过。实际设备运动、组合时序和 SDK 网关构建/固件联调尚待现场验证。
 
 历史发行版本仍可通过 [ui0.6](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) 和 [v0.1.11](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/v0.1.11) 获取。

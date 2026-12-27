@@ -24,6 +24,8 @@ class ConnectAttempt:
         self.cancelled = threading.Event()
         self.serial = None
         self.port_name = ""
+        self.selected_port = ""
+        self.preferred_port = ""
         self.cancelled_at = None
         self.reason = ""
 

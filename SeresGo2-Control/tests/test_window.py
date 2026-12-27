@@ -314,7 +314,11 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window.footer_phase.text(), "就绪")
         window.go_to("tests")
         window.tests.run.click()
-        self.assertEqual(window.session.last_signal["signal"], "BalanceStand")
+        # 没有目标时只预览首步，既不抢发末步也不启动计时器。
+        self.assertEqual(window.session.last_signal["signal"], "StandUp")
+        self.assertFalse(window.session.last_signal["sent"])
+        self.assertFalse(window.session.udp.running)
+        self.assertFalse(window.session.udp_timer.isActive())
         self.assertEqual(window.footer_phase.text(), "就绪")
         window.session.journal.append("2026-11-18T13:36:41+08:00", "模拟设备", "通信", "模拟设备已断开")
         reopened = start.MainWindow(self.path)

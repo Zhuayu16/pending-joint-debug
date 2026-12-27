@@ -608,6 +608,7 @@ class Sd1Receiver:
         self.bound_port = sock.getsockname()[1]
         self._sample = None
         self._sample_at = None
+        self._sample_source = None
         self._motors = {}
         self._battery = (None, None, None)
         self._sequence = 0
@@ -665,11 +666,17 @@ class Sd1Receiver:
                     continue
                 except OSError:
                     break
-                self._ingest(data, self.clock())
+                self._ingest(data, self.clock(), _source[0])
         finally:
             self._closed.set()
 
-    def _ingest(self, data, now):
+    def healthy_from(self, host, now):
+        with self._lock:
+            return (self._sample_source == host and self._sample is not None
+                    and 0 <= now - self._sample_at < 0.5
+                    and self._sample["fault"] == 0 and self._sample["phase"] != "failed")
+
+    def _ingest(self, data, now, source=None):
         if len(data) > 1200:
             self._events.put(("异常", "丢弃 UDP 报文：报文超过 1200 字节"))
             return
@@ -678,7 +685,7 @@ class Sd1Receiver:
             if len(fields) < 3 or fields[0] != "SD1":
                 raise ValueError("非 SD1 报文")
             if fields[1] == "T":
-                self._telemetry(fields, now)
+                self._telemetry(fields, now, source)
             elif fields[1] == "J":
                 self._joint(fields, now)
             elif fields[1] == "P":
@@ -688,7 +695,7 @@ class Sd1Receiver:
         except (UnicodeError, ValueError) as exc:
             self._events.put(("异常", f"丢弃 UDP 报文：{exc}"[:180]))
 
-    def _telemetry(self, fields, now):
+    def _telemetry(self, fields, now, source=None):
         if len(fields) != 13:
             raise ValueError("周期帧字段数量不符")
         phase = fields[5]
@@ -704,6 +711,7 @@ class Sd1Receiver:
         with self._lock:
             self._sample = sample
             self._sample_at = now
+            self._sample_source = source
             self._sequence += 1
             self._publish_locked()
 

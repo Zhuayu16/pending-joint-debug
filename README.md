@@ -6,21 +6,22 @@
 
 **Unitree Go2-W · Motion Control & Thermal Test Workstation**
 
-[![Release](https://img.shields.io/badge/Release-ui.14-356DCC?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
-[![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14)
+**ui.15 · Windows x64 · 联合调试版**
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square)](#源码运行)
 [![Qt](https://img.shields.io/badge/UI-PySide6-41CD52?style=flat-square)](#源码运行)
-[![Tests](https://img.shields.io/badge/Tests-64%20passed-25855B?style=flat-square)](#验证状态)
+[![Tests](https://img.shields.io/badge/Tests-75%20passed-25855B?style=flat-square)](#验证状态)
 
-**[下载 Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/download/ui.14/SeresGo2-Control-ui.14.exe)**　·　**[Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md)**　·　[接口定义](#通信接口)　·　[源码运行](#源码运行)
+**[Windows EXE](https://github.com/Zhuayu16/pending-joint-debug/releases/download/ui.15/SeresGo2-Control-ui.15.exe)** · **[机载脚本](dog_udp_bridge.py)** · [机载接口说明](docs/机载运动控制与电机反馈对接说明-ui.15.md) · [源码运行](#源码运行)
 
 </div>
 
-![ui.14 设备总览](docs/images/ui14-overview.png)
+![ui.14 界面参考 · 设备总览](docs/images/ui14-overview.png)
 
 面向轮足机器狗能量与热管理测试的 Windows 上位机。集成运动工况配置、设备姿态和关节反馈、热管理测量、趋势曲线、红外热成像、运行日志和 CSV 数据记录。Windows 与 Ubuntu 仿真或设备控制端可通过同一局域网完成联合调试。
 
-## ui.14 更新内容
+## ui.15 更新内容
+
+本版新增 HB/HA 心跳、按步骤计时和整组循环。请配套使用本目录的 dog_udp_bridge.py。UT3200 支持手动指定端口和刷新列表。自动识别优先尝试上次成功的串口，跳过蓝牙端口。以下界面截图沿用 ui.14。
 
 | 模块 | 功能 |
 |---|---|
@@ -49,18 +50,18 @@
 
 ## 快速开始
 
-1. 在 [ui.14 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14) 下载 `SeresGo2-Control-ui.14.exe` 并运行。
-2. Windows 与 Ubuntu / 设备加入同一路由器，确认局域网 IPv4 互通。将 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) 交给 Ubuntu 端工程师或 AI，实现实际控制器对接。
+1. 从 [ui.15 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.15) 下载 Windows EXE 和配套机载脚本。
+2. Windows 与 Ubuntu / 设备加入同一路由器，确认局域网 IPv4 互通。将 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.15.md) 交给 Ubuntu 端工程师或 AI，实现实际控制器对接。
 3. 打开 **机器狗控制 → 运动控制**，填写对方地址、指令端口 8091、反馈端口 8090。单步选择直立和运动工况，发送后观察真实反馈。
 4. 如需要热管理数据，开启机器狗采集、UT3200 或 IRCam；在能量测试管理平台查看信号、曲线及 CSV 记录。
 
-软件急停发送 Damp 并锁定本地运动操作，设备端实际停止状态需通过反馈确认。Windows 当前控制报文为一次性 UDP 文本，接收端负责运动时序、刷新和失联停止。
+软件急停发送 Damp 并锁定本地运动操作，设备端实际停止状态需通过反馈确认。Windows 按步骤时长调度，约每 100 ms 发送 HB。上位机 400 ms 未收到有效回执时取消调度，机载端授权有效期为 500 ms。
 
 ## 通信接口
 
 ```mermaid
 flowchart LR
-    subgraph W["Windows · SERES ui.14"]
+    subgraph W["Windows · SERES ui.15"]
         A["运动控制 / 测试管理"]
         B["SD1 遥测 / Go2-W URDF"]
         C["热管理 / 曲线 / CSV"]
@@ -109,7 +110,7 @@ SD1,P,3,1000,29.0,2.1,85
 
 T 提供动作、阶段、速度、机身姿态与故障码。J 提供关节名称、力矩、温度、电流、角度和角速度。角和角速度使用 rad、rad/s。热管理按 FL、FR、RL、RR 四腿，每腿髋、大腿、膝、轮毂，每电机绕组温度、壳体温度、电流排序。
 
-完整字段、探测与联调流程参见 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.14.md) 和 [开发接口说明](SeresGo2-Control/README.md)。
+完整字段、探测与联调流程参见 [Ubuntu 联调任务书](docs/Ubuntu端_Go2-W信号联调任务书_ui.15.md) 和 [开发接口说明](SeresGo2-Control/README.md)。
 
 ## 软件架构
 
@@ -127,7 +128,7 @@ T 提供动作、阶段、速度、机身姿态与故障码。J 提供关节名�
 Windows · Python 3.12（建议独立 venv 或已有兼容 Conda 环境）。
 
 ```powershell
-git clone --branch ui.14 https://github.com/Zhuayu16/pending-joint-debug.git
+git clone --branch ui.15 https://github.com/Zhuayu16/pending-joint-debug.git
 Set-Location pending-joint-debug/SeresGo2-Control
 python -m pip install -r requirements.txt
 $env:QT_API = 'pyside6'
@@ -138,23 +139,22 @@ python start.py
 
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui14 SeresGo2-Control.spec
+python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui15 SeresGo2-Control.spec
 ```
 
 当前 Go2-W 原始 DAE/STL 来自 [unitree_ros/go2w_description](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2w_description)。模型资源及许可证随源码一起提供。资源生成需要 pycollada、trimesh 和 fast-simplification。
 
 ## 验证状态
 
-- 64 项源码自动化测试通过，涵盖运动流程、UDP、热采集、窗口与 URDF 运动学。
-- 16 个 SD1 关节通过 UDP 回环接收及高清 OpenGL 渲染验证。
-- EXE 中的 Go2-W URDF、网格、信号配置与源码哈希一致。
+- 75 项源码自动化测试通过，涵盖运动流程、UDP、热采集、窗口与 URDF 运动学。
 - 真实 Go2-W 固件控制、网关轮毂索引、热测量及 Windows—Ubuntu 跨机闭环仍需实际联调。SDK 网关 C++ 修改需在目标 Ubuntu 构建验证。
-- 当前默认 UDP 组合工况批量发包，持续时间和动作完成时序需与设备端协商。
+- 当前源码按步骤时长和轮数调度，需配套使用 [机载桥与心跳说明](docs/机载运动控制与电机反馈对接说明-ui.15.md)。旧版 EXE 不支持此心跳。
 
 ## 版本记录
 
 | 版本 | 分支 | 发行包 |
 |---|---|---|
+| **ui.15** | [ui.15](https://github.com/Zhuayu16/pending-joint-debug/tree/ui.15) | [ui.15 Release](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.15) |
 | **ui.14** | [ui.14](https://github.com/Zhuayu16/pending-joint-debug/tree/ui.14) | [Go2-W 联合调试版](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui.14) |
 | ui0.6 | [ui0.6](https://github.com/Zhuayu16/pending-joint-debug/tree/ui0.6) | [热管理联合调试版](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/ui0.6) |
 | 0.1.11 | [main](https://github.com/Zhuayu16/pending-joint-debug/tree/main) | [既有版本](https://github.com/Zhuayu16/pending-joint-debug/releases/tag/v0.1.11) |
@@ -168,4 +168,4 @@ python -m PyInstaller --noconfirm --distpath ../dist --workpath ../build/ui14 Se
 
 ---
 
-<div align="center"><sub>SERES · 四足机器狗能量测试管理平台 · ui.14 联合调试</sub></div>
+<div align="center"><sub>SERES · 四足机器狗能量测试管理平台 · ui.15 联合调试</sub></div>

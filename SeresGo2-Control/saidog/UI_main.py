@@ -16,12 +16,12 @@ from collections import deque
 from shiboken6 import isValid
 from PySide6.QtGui import QImage, QPixmap, QIcon, QColor, QPainter, QPen
 from matplotlib import style as mpl_style
-from . import BLL_datahub_v, HAL_startup_shutdown
+from . import BLL_datahub_v, HAL_startup_shutdown, HAL_ut3200_serial
 from .HAL_error_queue import take_device_errors
 # Qt 画布承载 Figure，并嵌入「传感器详情」面板。
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QTimer, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QSettings, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -85,7 +85,7 @@ class _Operation(Thread):
 
     def run(self):
         try:
-            self.operation()
+            self.result = self.operation()
         except Exception as error:
             self.error = error
         finally:
@@ -107,6 +107,9 @@ class ThermalMonitor(QWidget):
         self.setObjectName("thermalMonitor")
         self.input_guard = input_guard
         self.operations = {}
+        self.port_scan = None
+        self.port_settings = QSettings("SERES-Go2", "UT3200")
+        self.last_port = self.port_settings.value("last_port", "", type=str)
         self.controls = {}
         self.closing = False
         self.cleanup = None
@@ -134,6 +137,8 @@ class ThermalMonitor(QWidget):
         self.refresh_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.refresh_timer.start(100)
         self.update_capture_status(snapshot, monotonic())
+        if input_guard is None:
+            self.refresh_ports()
 
     @classmethod
     def from_config(cls, data_directory, input_guard):
@@ -147,6 +152,9 @@ class ThermalMonitor(QWidget):
         BLL_datahub_v._CSV_DIR = data_directory / "csv_data"
         monitor = cls(BLL_GetDevicesSnapshot(), input_guard)
         monitor.config_path = config_path
+        monitor.port_settings = QSettings(str(data_directory / "ut3200.ini"), QSettings.Format.IniFormat)
+        monitor.last_port = monitor.port_settings.value("last_port", "", type=str)
+        monitor.refresh_ports()
         return monitor
 
     def owns_input(self, kind):
@@ -193,6 +201,16 @@ class ThermalMonitor(QWidget):
         self.camera_settings.clicked.connect(self.configure_camera)
         button_row.addWidget(self.udp_button)
         button_row.addWidget(self.ut3200_button)
+        button_row.addWidget(self._label("UT3200", "muted"))
+        self.port_selector = QComboBox()
+        self.port_selector.setMinimumWidth(150)
+        self.port_selector.setAccessibleName("UT3200 串口")
+        self.port_selector.addItem("自动识别", "")
+        self.port_selector.setToolTip("自动识别优先尝试上次成功的串口，跳过蓝牙。手动选择只检测指定端口。")
+        self.refresh_ports_button = QPushButton("刷新串口")
+        self.refresh_ports_button.clicked.connect(self.refresh_ports)
+        button_row.addWidget(self.port_selector)
+        button_row.addWidget(self.refresh_ports_button)
         button_row.addWidget(self.IRCam_button)
         button_row.addWidget(self.camera_settings)
         self.json_button = QPushButton("配置文件")
@@ -204,6 +222,40 @@ class ThermalMonitor(QWidget):
         button_row.addStretch(1)
         button_row.addWidget(self.csv_button)
         return button_row
+
+    def refresh_ports(self):
+        if self.port_scan or self.closing or self.owns_input("UT3200"):
+            return
+        self.refresh_ports_button.setEnabled(False)
+        self.refresh_ports_button.setText("刷新中…")
+        self.port_scan = _Operation("ports", HAL_ut3200_serial.list_serial_ports)
+        try:
+            self.port_scan.start()
+        except RuntimeError as error:
+            self.port_scan.error = error
+        self.operation_timer.start()
+
+    def _finish_port_scan(self):
+        scan = self.port_scan
+        self.port_scan = None
+        self.refresh_ports_button.setText("刷新串口")
+        self.refresh_ports_button.setEnabled(not self.owns_input("UT3200"))
+        if scan.error:
+            self.report_status(f"串口列表刷新失败：{scan.error}")
+            return
+        selected = self.port_selector.currentData()
+        self.port_selector.clear()
+        self.port_selector.addItem("自动识别", "")
+        for port in scan.result:
+            suffix = " · 上次成功" if port.device == self.last_port else ""
+            self.port_selector.addItem(port.device + suffix, port.device)
+            self.port_selector.setItemData(self.port_selector.count() - 1, port.description, Qt.ItemDataRole.ToolTipRole)
+        index = self.port_selector.findData(selected)
+        if index < 0 and selected:
+            self.port_selector.addItem(f"{selected} · 已断开", selected)
+            index = self.port_selector.count() - 1
+        self.port_selector.setCurrentIndex(max(0, index))
+        self.report_status(f"已刷新串口列表，共 {len(scan.result)} 个端口")
 
     def _build_window_content(self, snapshot):
         """根据设备快照创建界面，供首次打开和重新启动窗口使用。"""
@@ -263,7 +315,7 @@ class ThermalMonitor(QWidget):
         if self.config_editor_is_open():
             QMessageBox.information(self, "重置窗口", "请先保存配置文件并关闭配置编辑器，再点击重置窗口。")
             return
-        if self.operations or self.closing:
+        if self.operations or self.port_scan or self.closing:
             self.report_status("请先结束正在进行的采集操作，再重新启动窗口。")
             return
         was_active = self.refresh_timer.isActive()
@@ -298,6 +350,7 @@ class ThermalMonitor(QWidget):
         if error is None:
             try:
                 self._build_window_content(snapshot)
+                self.refresh_ports()
             except Exception as exc:
                 step, error = "重建窗口", exc
         if error is not None:
@@ -883,6 +936,8 @@ class ThermalMonitor(QWidget):
                     status = "正在接收"
                 else:
                     status = "数据超时" if key in self.seen_devices else "等待数据"
+            if key == "ut3200" and button.isChecked() and button not in self.operations:
+                label = f"UT3200 {self.last_port}"
             states.append(f"{label}  {status}")
         if self.IRCam_button in self.operations:
             camera = self.operation_status(self.IRCam_button)
@@ -1129,6 +1184,11 @@ class ThermalMonitor(QWidget):
         operation = start if checked else stop
         if checked and name in self.CONNECT_TIMEOUT:
             attempt = HAL_startup_shutdown.ConnectAttempt(self.CONNECT_TIMEOUT[name])
+            if button is self.ut3200_button:
+                attempt.selected_port = self.port_selector.currentData()
+                attempt.preferred_port = self.last_port
+                self.port_selector.setEnabled(False)
+                self.refresh_ports_button.setEnabled(False)
             operation = lambda: start(attempt)
         if button is self.IRCam_button:
             self.camera_settings.setEnabled(False)
@@ -1162,6 +1222,8 @@ class ThermalMonitor(QWidget):
         if self.closing:
             self.poll_shutdown()
             return
+        if self.port_scan and not self.port_scan.is_alive():
+            self._finish_port_scan()
         for button, job in list(self.operations.items()):
             if job.is_alive():
                 if job.attempt and monotonic() >= job.attempt.deadline:
@@ -1179,6 +1241,19 @@ class ThermalMonitor(QWidget):
             button.setChecked(active)
             button.setEnabled(True)
             button.setText(name + (stop_text if active else start_text))
+            if button is self.ut3200_button:
+                self.port_selector.setEnabled(not active)
+                self.refresh_ports_button.setEnabled(not active and self.port_scan is None)
+                if active and job.starting:
+                    self.last_port = job.attempt.port_name
+                    self.port_settings.setValue("last_port", self.last_port)
+                    self.port_settings.sync()
+                    if self.port_settings.status() != QSettings.Status.NoError:
+                        self.report_status("无法保存上次成功的串口")
+                    button.setText(f"{name} {self.last_port} {stop_text}")
+                    self.report_status(f"UT3200 已连接 {self.last_port}")
+                elif not active:
+                    self.refresh_ports()
             if button is self.IRCam_button:
                 self.camera_settings.setEnabled(not active)
                 if not active:
@@ -1196,7 +1271,7 @@ class ThermalMonitor(QWidget):
                     result = f"{action}失败（{detail}）"
             timestamp = datetime.now().isoformat(sep=" ", timespec="seconds")
             self.report_status(f"{timestamp}  {name} {result}")
-        if not self.operations:
+        if not self.operations and not self.port_scan:
             self.operation_timer.stop()
 
     def stop_on_quit(self):

@@ -1,6 +1,6 @@
 # Unitree Go2-W · Ubuntu 信号处理与反馈联调任务书
 
-适用上位机 **SERES 能量管理平台 ui.14 / Windows x64**。对应项目 [Zhuayu16/pending-joint-debug · ui.14](https://github.com/Zhuayu16/pending-joint-debug/tree/ui.14)。
+适用上位机 **SERES ui.15 / Windows x64**。请先阅读[机载接口说明](机载运动控制与电机反馈对接说明-ui.15.md)，复用同目录项目中的 dog_udp_bridge.py。
 
 ## 1. 交给 Ubuntu 端 AI 的执行指令
 
@@ -11,7 +11,7 @@
 ## 2. 系统架构和端口
 
 ```text
-Windows ui.14                           Ubuntu / Go2-W 仿真
+Windows ui.15                           Ubuntu / Go2-W 仿真
 运动控制 ── UTF-8 UDP 指令 ───────────► 8091 监听
                                          │ 解析、调度
                                          ▼
@@ -103,7 +103,7 @@ IPv4 UDP，一条报文为 UTF-8 字符串，英文逗号分隔，无结束符�
 
 SwitchGait,0/1 是本软件的桥接约定，需要仿真端按实际实现映射。官方 Go2-W 示例中 SwitchGait 调用被注释，不能未经验证宣称设备支持二者。
 
-上位机每次点击发送一次，报文不含时长、序号、心跳。组合工况当前按步批量发送，未传输步骤间隔。首轮联调使用单步点击操作。Ubuntu 应按后端需要周期更新目标速度，并采用本地有限有效期（建议首轮仿真为 1 s）。超时、断连或退出时清零；StopMove/Damp 优先取消速度刷新。Damp 后由 Ubuntu 明确复位，Windows 本地解除急停没有独立复位报文。后续若要持续行走，双方增加心跳或有效期协议。
+Windows 负责步骤时长及循环调度。机载端必须按[配套协议](机载运动控制与电机反馈对接说明-ui.15.md)在指令端口响应 HB 心跳，HA 回到源端口。心跳间隔约 100 ms，上位机超时 400 ms，机载授权 500 ms。Damp 后须现场确认复位。
 
 严格校验报文、来源、参数数量、有限数值和范围。记录原文、时间、来源、后端返回和实际状态。不支持的命令记录失败，不伪造执行反馈。
 
@@ -236,7 +236,7 @@ PY
 
 ## 8. 联调验收
 
-1. Windows 与 Ubuntu 接入同一路由器。Windows 打开 ui.14，“机器狗控制 → 运动控制”填写 Ubuntu 地址、指令端口 8091、反馈端口 8090，确认本机反馈监听已启动。
+1. Windows 与 Ubuntu 接入同一路由器。Windows 打开 ui.15，“机器狗控制 → 运动控制”填写 Ubuntu 地址、指令端口 8091、反馈端口 8090，确认本机反馈监听已启动。
 2. Ubuntu 先绕过桥接器直接调用本机仿真控制器，完成站立、0.15 m/s 短时前进和停止。记录真实机体位姿变化。
 3. Windows 点直立，再点前进，确认 Ubuntu 收包和真实仿真前进，点停止后记录速度归零。继续验证后退、左右转及侧移。
 4. Ubuntu 发真实 T/J 帧，检查 Windows 姿态、速度、关节角和角速度。轮毂转动应对应 wheel/foot 关节。验证关节角 16/16 和超时失效。
@@ -247,7 +247,7 @@ PY
 
 ## 9. 上位机源码入口
 
-- [control_signals.py（发送命令）](https://github.com/Zhuayu16/pending-joint-debug/blob/ui.14/SeresGo2-Control/control_signals.py)
-- [seres_udp.py（SD1 反馈解析）](https://github.com/Zhuayu16/pending-joint-debug/blob/ui.14/SeresGo2-Control/seres_udp.py)
-- [go2_model.py（URDF 姿态与关节映射）](https://github.com/Zhuayu16/pending-joint-debug/blob/ui.14/SeresGo2-Control/go2_model.py)
-- [signals_config.json（热管理测点次序）](https://github.com/Zhuayu16/pending-joint-debug/blob/ui.14/SeresGo2-Control/saidog/signals_config.json)
+- [control_signals.py（发送命令）](../SeresGo2-Control/control_signals.py)
+- [seres_udp.py（SD1 反馈解析）](../SeresGo2-Control/seres_udp.py)
+- [go2_model.py（URDF 姿态与关节映射）](../SeresGo2-Control/go2_model.py)
+- [signals_config.json（热管理测点次序）](../SeresGo2-Control/saidog/signals_config.json)

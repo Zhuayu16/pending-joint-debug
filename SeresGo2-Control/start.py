@@ -36,6 +36,7 @@ from pages import ManualPage, Overview, TestsPage, ask, warn
 from sdk_transport import SDKTransport
 from seres_udp import Sd1Receiver, SeresUdpTransport, interface_fields
 from version import DISPLAY_VERSION
+from udp_schedule import UdpSchedule
 
 PAGES = {
     "overview": "设备总览", "telemetry": "实时遥测", "robot": "机器狗控制",
@@ -84,6 +85,54 @@ class ControlSession(C.QObject):
         self.timer = C.QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self.tick)
+        self.udp = UdpSchedule(self._udp_report, self._udp_healthy)
+        self.udp_timer = C.QTimer(self)
+        self.udp_timer.setTimerType(C.Qt.PreciseTimer)
+        self.udp_timer.setInterval(20)
+        self.udp_timer.timeout.connect(self._udp_tick)
+
+    def _udp_healthy(self, host, now):
+        return self.feedback is not None and self.feedback.healthy_from(host, now)
+
+    def _udp_report(self, body, target, sent, detail):
+        self.control_seq += 1
+        name = body.split(",")[0]
+        self.control_open = name not in ("StopMove", "Damp")
+        self.last_signal = dict(signal=name, packet=body, interface=interface_text(*target),
+                                detail=detail, sent=sent)
+        self.record("指令", f"{body} · {detail}")
+
+    def schedule_udp(self, steps, repeat=1, limited=True):
+        if self.runner.emergency_latched or self.udp.running or not isinstance(self.transport, DisconnectedTransport):
+            raise ValueError("请先解除急停或停止当前任务")
+        if not self.control_host:
+            # 未配置地址时仅展示首个报文，不生成后台任务。
+            from control_signals import signal_for_step
+            mapped = signal_for_step(steps[0], limited)
+            if not mapped:
+                raise ValueError("此步骤没有 UDP 指令")
+            self.udp.message = "未填写地址，仅预览第一步"
+            return self.emit_control(*mapped)
+        if self.control_port == self.feedback_port:
+            raise ValueError("反馈与指令端口须不同")
+        self.udp.start(steps, repeat, self.control_host, self.control_port, limited)
+        self.udp_timer.start()
+        self.tick()
+        return self.last_signal
+
+    def _udp_tick(self):
+        self.udp.tick()
+        if not self.udp.running:
+            self.udp_timer.stop()
+            self.record("通信", self.udp.message)
+            self.tick()
+
+    def _end_udp(self, emergency=False):
+        self.udp_timer.stop()
+        self.udp.finish("软件急停，机载锁定需现场确认" if emergency else "已取消调度，停止待确认",
+                        "Damp" if emergency else "StopMove")
+        self.record("通信", self.udp.message)
+        self.tick()
 
     @property
     def state(self):
@@ -183,6 +232,8 @@ class ControlSession(C.QObject):
         self.tick()
 
     def stop(self):
+        if self.udp.running:
+            return self._end_udp()
         if isinstance(self.transport, DisconnectedTransport):
             self.emit_control("StopMove", host=self.control_host, port=self.control_port)
             return
@@ -190,6 +241,9 @@ class ControlSession(C.QObject):
         self.tick()
 
     def emergency_stop(self):
+        if self.udp.running:
+            self.runner.emergency_latched = True
+            return self._end_udp(True)
         if isinstance(self.transport, DisconnectedTransport):
             self.emit_control("Damp", host=self.control_host, port=self.control_port)
             self.runner.emergency_latched = True
@@ -218,7 +272,7 @@ class ControlSession(C.QObject):
                 detail = f"UDP 已发往 {host}:{int(port)}"
             except (OSError, ValueError) as exc:
                 detail = f"UDP 发送失败：{exc}"
-        self.control_open = signal not in ("StopMove", "Damp")
+        self.control_open = sent and signal not in ("StopMove", "Damp")
         self.last_signal = {
             "signal": signal, "packet": body, "interface": interface_text(host, int(port)),
             "detail": detail, "sent": sent,
@@ -244,7 +298,7 @@ class ControlSession(C.QObject):
 
     def _check_switch(self, token=None):
         runner = self.runner
-        if runner.active or runner.manual_motion:
+        if self.udp.running or runner.active or runner.manual_motion:
             raise ValueError("请先停止当前运行。")
         if runner.stop_unconfirmed:
             if token != self._switch_token(self.transport):
@@ -899,7 +953,7 @@ class MainWindow(W.QMainWindow):
         self.emergency_btn.setText("急停已锁定" if runner.emergency_latched else "软件急停")
         self.reset_stop_btn.setVisible(runner.emergency_latched)
         self.reset_stop_btn.setEnabled(runner.can_reset_emergency(self.session.now))
-        phase = phase_label(runner)
+        phase = self.session.udp.message if self.session.udp.running else phase_label(runner)
         self.footer_phase.setText(f"急停锁定 · {phase}" if runner.emergency_latched else phase)
         if self._ui_language == "en":
             translate_widgets(self, "en", active_page=self.pages[self._active_page])
@@ -910,6 +964,8 @@ class MainWindow(W.QMainWindow):
                 self._leave = False
 
     def closeEvent(self, event):
+        if self.session.udp.running:
+            self.session.stop()
         if self.thermal_monitor is not None and self.thermal_monitor.closing:
             if not self.thermal_monitor.shutdown_complete:
                 event.ignore()

@@ -607,10 +607,8 @@ class ManualPage(W.QWidget):
         mapped = signal_for_step(step, self._limited(mode))
         if mapped is None:
             raise ValueError("该按钮尚未列入本次对接信号。")
-        signal, fields = mapped
         self._store_endpoint()
-        result = self.session.emit_control(
-            signal, fields, self.session.control_host, self.session.control_port)
+        result = self.session.schedule_udp((step,), limited=self._limited(mode))
         self._show_signal(result)
 
     def _endpoint(self):
@@ -679,8 +677,10 @@ class ManualPage(W.QWidget):
                     mapped = signal_for_step(self._selected_step(), self._limited(mode))
                 except ValueError:
                     mapped = None
-            self.send.setEnabled(mapped is not None and not runner.emergency_latched)
-            self.hint.setText("点击发送后生成对接信号。没有运动反馈时，不把工况标成已运行。")
+            busy = self.session.udp.running
+            self.endpoint.setEnabled(not busy)
+            self.send.setEnabled(mapped is not None and not runner.emergency_latched and not busy)
+            self.hint.setText(self.session.udp.message or "发送后核对机载心跳，设备执行以实测反馈为准。")
             self._refresh_signal_panel()
             return
         if not getattr(self.session.transport, "provides_motion_feedback", False):
@@ -1057,24 +1057,15 @@ class TestsPage(W.QWidget):
         return isinstance(self.session.transport, DisconnectedTransport)
 
     def _emit_rows(self, rows, repeat):
-        sent = []
-        for _ in range(repeat):
-            for row in rows:
-                step = Step(*row)
-                mapped = signal_for_step(step, True)
-                if mapped is None:
-                    raise ValueError("该步骤没有对应的 UDP 信号。")
-                signal, fields = mapped
-                self.session.emit_control(signal, fields, self.session.control_host, self.session.control_port)
-                sent.append(signal)
-        return sent
+        steps = tuple(Step(*row) for row in rows)
+        Scenario("UDP", steps, repeat)
+        self.session.schedule_udp(steps, repeat)
 
     def _run(self):
         try:
             if self._docking():
                 _name, rows, repeat = self._snapshot()
-                sent = self._emit_rows(rows, repeat)
-                self.run_hint.setText(f"已按 UDP 发出 {len(sent)} 条信号。没有运动反馈时，不把用例标成已运行。")
+                self._emit_rows(rows, repeat)
                 return
             self.session.start_case(self._scenario())
         except ValueError as exc:
@@ -1086,8 +1077,7 @@ class TestsPage(W.QWidget):
             return
         try:
             if self._docking():
-                sent = self._emit_rows((self._values()[row],), 1)
-                self.run_hint.setText(f"已按 UDP 发出 {sent[0]}。没有运动反馈时，不把步骤标成已运行。")
+                self._emit_rows((self._values()[row],), 1)
                 return
             step = Step(*self._values()[row])
             self.session.start_case(Scenario(f"试跑第 {row + 1} 步", (step,)))
@@ -1098,6 +1088,10 @@ class TestsPage(W.QWidget):
         for i, row in enumerate(rows, 1):
             try:
                 step = Step(*row)
+                if self._docking():
+                    if not signal_for_step(step, True):
+                        raise ValueError("此动作没有 UDP 指令")
+                    continue
                 error = interface_step_error(step)
                 if error:
                     raise ValueError(error)
@@ -1111,7 +1105,7 @@ class TestsPage(W.QWidget):
         if not hasattr(self, "run") or self.table.signalsBlocked():
             return
         runner = self.session.runner
-        active = runner.active
+        active = runner.active or self.session.udp.running
         if self._locked != active:
             self._locked = active
             for widget in (self.presets, self.saved, self.name, self.repeat, self.table,
@@ -1136,7 +1130,7 @@ class TestsPage(W.QWidget):
         incompatibility = self._compatibility_error(rows)
         selected_ok = 0 <= row < count and not self._compatibility_error((rows[row],))
         if self._docking():
-            may_run = not incompatibility and not runner.emergency_latched
+            may_run = not active and not incompatibility and not runner.emergency_latched
             self.run_step.setEnabled(may_run and selected_ok)
             self.run.setEnabled(name_ready and may_run and count > 0)
             if runner.emergency_latched:
@@ -1146,7 +1140,7 @@ class TestsPage(W.QWidget):
             elif not name_ready:
                 hint = "请输入用例名称"
             else:
-                hint = "运行后按步骤发出 UDP 信号。没有运动反馈时，不把用例标成已运行。"
+                hint = self.session.udp.message or "按步骤时长和轮数调度，机载回执不代表动作已完成。"
             self.run_hint.setText(hint)
             return
         may_run = self.session.can_start()

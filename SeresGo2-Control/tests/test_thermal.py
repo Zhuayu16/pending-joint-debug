@@ -115,6 +115,69 @@ class ThermalTests(unittest.TestCase):
             self.wait_for(lambda: not m.operations)
             self.assertIn("未找到仪器", m.status_log.toPlainText())
 
+    def test_serial_selection_and_memory(self):
+        m = self.m
+        self.wait_for(lambda: m.port_scan is None)
+        ports = [SimpleNamespace(device=name, description=desc)
+                 for name, desc in (("COM12", "蓝牙"), ("COM3", "USB"), ("COM7", "USB"))]
+        with patch.object(ut.serial.tools.list_ports, "comports", return_value=ports):
+            m.refresh_ports_button.click()
+            self.wait_for(lambda: not m.port_scan)
+            self.open_port.assert_not_called()
+            m.port_selector.setCurrentIndex(m.port_selector.findData("COM7"))
+            self.port.write.side_effect = None
+            self.port.read.return_value = b"UT3208+"
+            with patch.object(ut, "HAL_UT3200_Query", return_value="OK"):
+                m.ut3200_button.click()
+                self.wait_for(lambda: not m.operations)
+                self.assertTrue(m.ut3200_button.isChecked())
+                self.assertFalse(m.port_selector.isEnabled())
+                self.assertEqual(self.open_port.call_args.kwargs["port"], "COM7")
+                m.ut3200_button.click()
+                self.wait_for(lambda: not m.operations and not m.port_scan)
+            saved = QtCore.QSettings(m.port_settings.fileName(), QtCore.QSettings.IniFormat)
+            self.assertEqual(saved.value("last_port"), "COM7")
+            self.assertIn("上次成功", m.port_selector.currentText())
+            self.open_port.reset_mock()
+            self.open_port.side_effect = OSError("busy")
+            m.ut3200_button.click()
+            self.wait_for(lambda: not m.operations and not m.port_scan)
+            self.open_port.assert_called_once()
+            self.assertEqual(m.last_port, "COM7")
+            m.port_selector.setCurrentIndex(0)
+            m.ut3200_button.click()
+            self.wait_for(lambda: not m.operations and not m.port_scan)
+            self.assertEqual([call.kwargs["port"] for call in self.open_port.call_args_list],
+                             ["COM7", "COM7", "COM3"])
+            m.port_selector.setCurrentIndex(m.port_selector.findData("COM7"))
+            ports.pop()
+            m.refresh_ports_button.click()
+            self.wait_for(lambda: not m.port_scan)
+            self.assertIn("已断开", m.port_selector.currentText())
+            m.ut3200_button.click()
+            self.wait_for(lambda: not m.operations and not m.port_scan)
+            self.assertEqual(self.open_port.call_count, 3)
+            self.assertTrue(m.port_selector.isEnabled())
+
+    def test_stalled_open_releases_ui_and_closes_late_handle(self):
+        def slow_open(**kwargs):
+            self.entered.set()
+            self.release.wait(5)
+            return self.port
+
+        self.open_port.side_effect = slow_open
+        self.m.CONNECT_TIMEOUT = {"UT3200": 0.35}
+        self.m.ut3200_button.click()
+        self.wait_for(self.entered.is_set)
+        self.wait_for(lambda: not self.m.operations and not self.m.port_scan, 2)
+        self.assertTrue(self.m.port_selector.isEnabled())
+        self.assertTrue(self.m.ut3200_button.isEnabled())
+        self.assertFalse(self.m.owns_input("UT3200"))
+        self.release.set()
+        self.wait_for(lambda: self.port.close.called)
+        self.port.write.assert_not_called()
+        self.assertEqual(self.m.last_port, "")
+
     def test_auto_timeout_interrupts_driver(self):
         self.m.CONNECT_TIMEOUT = {"UT3200": 0.35}
         self.m.ut3200_button.click()
